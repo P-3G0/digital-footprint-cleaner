@@ -272,7 +272,9 @@ void main() {
       ),
     );
 
-    await repository.updateStatus((await repository.getAll()).single, FindingStatus.confirmed);
+    final finding = (await repository.getAll()).single;
+    expect(finding.id, isNotNull);
+    await repository.updateStatus(finding, FindingStatus.confirmed);
 
     expect(
       (await repository.getAll()).single.status,
@@ -296,8 +298,7 @@ void main() {
     );
   });
 
-  test('rejects ambiguous status updates instead of changing an arbitrary row',
-      () async {
+  test('updates only the selected row when service identities repeat', () async {
     for (var i = 0; i < 2; i++) {
       await repository.add(
         AccountFinding(
@@ -310,20 +311,13 @@ void main() {
       );
     }
 
-    await expectLater(
-      repository.updateStatus(
-        (await repository.getAll()).first,
-        FindingStatus.confirmed,
-      ),
-      throwsStateError,
-    );
+    final findings = await repository.getAll();
+    expect(findings.map((finding) => finding.id), [1, 2]);
+    await repository.updateStatus(findings.first, FindingStatus.confirmed);
 
-    expect(
-      (await repository.getAll()).every(
-        (finding) => finding.status == FindingStatus.needsReview,
-      ),
-      isTrue,
-    );
+    final updated = await repository.getAll();
+    expect(updated.first.status, FindingStatus.confirmed);
+    expect(updated.last.status, FindingStatus.needsReview);
   });
 
   test('rolls back a finding when evidence insertion fails', () async {

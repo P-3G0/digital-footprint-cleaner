@@ -15,9 +15,14 @@ abstract interface class AccountFindingRepository {
 /// Lightweight repository retained for the demo UI and fast unit tests.
 class InMemoryAccountFindingRepository implements AccountFindingRepository {
   InMemoryAccountFindingRepository(List<AccountFinding> initialFindings)
-      : _findings = List<AccountFinding>.of(initialFindings);
+      : _findings = List<AccountFinding>.generate(
+          initialFindings.length,
+          (index) => initialFindings[index].copyWith(id: index + 1),
+        ),
+        _nextId = initialFindings.length + 1;
 
   List<AccountFinding> _findings;
+  int _nextId;
 
   @override
   Future<List<AccountFinding>> getAll() async =>
@@ -25,26 +30,21 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
 
   @override
   Future<void> add(AccountFinding finding) async {
-    _findings.add(finding);
+    _findings.add(finding.copyWith(id: _nextId++));
   }
 
   @override
   Future<void> updateStatus(AccountFinding finding, FindingStatus status) async {
-    final matches = _findings
-        .where((item) =>
-            item.serviceName == finding.serviceName &&
-            item.primaryDomain == finding.primaryDomain)
-        .toList();
-
-    if (matches.length != 1) {
-      throw StateError(
-        'Expected exactly one finding for '
-        '${finding.serviceName} (${finding.primaryDomain}), '
-        'found ${matches.length}.',
-      );
+    final id = finding.id;
+    if (id == null) {
+      throw StateError('Cannot update a finding without a persisted identity.');
     }
 
-    final index = _findings.indexOf(matches.single);
+    final index = _findings.indexWhere((item) => item.id == id);
+    if (index == -1) {
+      throw StateError('No finding exists with identity $id.');
+    }
+
     _findings[index] = _findings[index].copyWith(status: status);
   }
 }
@@ -122,6 +122,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
     return List<AccountFinding>.unmodifiable(
       rows.map(
           (row) => AccountFinding(
+            id: row.id,
             serviceName: row.serviceName,
             primaryDomain: row.primaryDomain,
             category: row.category,
@@ -165,22 +166,17 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
 
   @override
   Future<void> updateStatus(AccountFinding finding, FindingStatus status) async {
-    final rows = await (_database.select(_database.accountFindings)
-          ..where((row) =>
-              row.serviceName.equals(finding.serviceName) &
-              row.primaryDomain.equals(finding.primaryDomain)))
-        .get();
-
-    if (rows.length != 1) {
-      throw StateError(
-        'Expected exactly one finding for '
-        '${finding.serviceName} (${finding.primaryDomain}), '
-        'found ${rows.length}.',
-      );
+    final id = finding.id;
+    if (id == null) {
+      throw StateError('Cannot update a finding without a persisted identity.');
     }
 
-    await (_database.update(_database.accountFindings)
-          ..where((row) => row.id.equals(rows.single.id)))
+    final updatedRows = await (_database.update(_database.accountFindings)
+          ..where((row) => row.id.equals(id)))
         .write(AccountFindingsCompanion(status: Value(status)));
+
+    if (updatedRows != 1) {
+      throw StateError('Expected to update finding $id, updated $updatedRows rows.');
+    }
   }
 }

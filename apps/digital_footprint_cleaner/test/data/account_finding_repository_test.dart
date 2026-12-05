@@ -78,6 +78,32 @@ void main() {
       );
     });
 
+    test('updates only the selected finding when service identities repeat', () async {
+      final repository = InMemoryAccountFindingRepository([
+        AccountFinding(
+          serviceName: 'Shared service',
+          primaryDomain: 'shared.example',
+          category: 'Test',
+          confidence: 0.5,
+          evidence: const [],
+        ),
+        AccountFinding(
+          serviceName: 'Shared service',
+          primaryDomain: 'shared.example',
+          category: 'Test',
+          confidence: 0.6,
+          evidence: const [],
+        ),
+      ]);
+
+      final findings = await repository.getAll();
+      await repository.updateStatus(findings.first, FindingStatus.confirmed);
+
+      final updated = await repository.getAll();
+      expect(updated.first.status, FindingStatus.confirmed);
+      expect(updated.last.status, FindingStatus.needsReview);
+    });
+
     test('rejects a status update for a missing finding', () async {
       final repository = InMemoryAccountFindingRepository([]);
 

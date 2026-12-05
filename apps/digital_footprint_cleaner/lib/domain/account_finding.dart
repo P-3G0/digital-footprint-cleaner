@@ -27,6 +27,7 @@ class AccountEvidence {
 
 class AccountFinding {
   AccountFinding({
+    this.id,
     required this.serviceName,
     required this.primaryDomain,
     required this.category,
@@ -43,6 +44,9 @@ class AccountFinding {
     }
   }
 
+  /// Stable local identity assigned by a repository after insertion.
+  final int? id;
+
   final String serviceName;
   final String primaryDomain;
   final String category;
@@ -51,6 +55,7 @@ class AccountFinding {
   final FindingStatus status;
 
   AccountFinding copyWith({
+    int? id,
     String? serviceName,
     String? primaryDomain,
     String? category,
@@ -59,6 +64,7 @@ class AccountFinding {
     FindingStatus? status,
   }) {
     return AccountFinding(
+      id: id ?? this.id,
       serviceName: serviceName ?? this.serviceName,
       primaryDomain: primaryDomain ?? this.primaryDomain,
       category: category ?? this.category,

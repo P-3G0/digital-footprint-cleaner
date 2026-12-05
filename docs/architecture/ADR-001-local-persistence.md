@@ -63,3 +63,10 @@ La validazione ancora necessaria comprende:
 - Il database non sostituisce il secure storage del sistema operativo: i token OAuth non devono essere salvati in chiaro nel database.
 - La scelta finale resta subordinata al completamento del proof of concept. Se un target non supera i test, si rivaluta il backend senza cambiare il dominio o il contratto repository.
 - La versione Windows v3 esistente resta separata e intatta.
+
+
+## Identità stabile dei record (2026-12-05)
+
+Il modello di dominio espone ora l'identificativo numerico locale assegnato dal repository. Il repository in memoria assegna identificativi deterministici per i record iniziali e progressivi per i nuovi inserimenti; Drift riutilizza la chiave primaria già presente nella tabella.
+
+Gli aggiornamenti dello stato si basano esclusivamente su questo identificativo, non più sulla combinazione modificabile o non univoca di nome servizio e dominio. Non è richiesta una migrazione SQL perché la chiave primaria esisteva già nello schema. Un record privo di identificativo persistito o non più presente viene rifiutato esplicitamente.
