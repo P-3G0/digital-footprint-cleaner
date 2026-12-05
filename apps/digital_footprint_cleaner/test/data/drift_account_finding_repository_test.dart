@@ -255,6 +255,10 @@ void main() {
       throwsUnsupportedError,
     );
     expect(findings.single.evidence, hasLength(1));
+    expect(
+      () => findings[0] = findings.single,
+      throwsUnsupportedError,
+    );
   });
 
   test('persists status changes', () async {

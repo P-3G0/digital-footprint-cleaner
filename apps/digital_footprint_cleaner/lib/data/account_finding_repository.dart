@@ -100,8 +100,8 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
           );
     }
 
-    return rows
-        .map(
+    return List<AccountFinding>.unmodifiable(
+      rows.map(
           (row) => AccountFinding(
             serviceName: row.serviceName,
             primaryDomain: row.primaryDomain,
@@ -112,8 +112,8 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
               evidenceByFindingId[row.id] ?? const [],
             ),
           ),
-        )
-        .toList(growable: false);
+        ),
+    );
   }
 
   /// Adds a finding and its evidence atomically.
