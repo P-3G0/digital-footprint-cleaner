@@ -1,0 +1,22 @@
+# Segreti OAuth e dati personali
+credentials.json
+token.json
+footprint.db
+footprint.db-shm
+footprint.db-wal
+digital_footprint_report.xlsx
+*.sqlite
+*.sqlite3
+
+# Ambiente Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Sistema operativo / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
