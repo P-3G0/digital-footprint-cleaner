@@ -62,5 +62,25 @@ void main() {
     await tester.tap(dismissButton);
     await tester.pumpAndSettle();
     expect(find.text('Escluso'), findsOneWidget);
+
+    await tester.tap(find.text('Esclusi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dropbox'), findsOneWidget);
+    expect(find.text('Spotify'), findsNothing);
+
+    await tester.tap(find.text('Da verificare').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Spotify'), findsOneWidget);
+    expect(find.text('Dropbox'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('account-search-field')),
+      'dominio-che-non-esiste.test',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Nessun servizio corrisponde ai filtri selezionati.'),
+      findsOneWidget,
+    );
   });
 }
