@@ -8,6 +8,12 @@ void main() {
 
     expect(find.text('Panoramica'), findsNWidgets(2));
     expect(find.text('Account individuati'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Inizia in sicurezza'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Inizia in sicurezza'), findsOneWidget);
 
     await tester.tap(find.text('Scansione'));
