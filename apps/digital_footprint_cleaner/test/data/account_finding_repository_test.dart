@@ -69,7 +69,7 @@ void main() {
         ),
       ]);
 
-      await repository.updateStatus(0, FindingStatus.confirmed);
+      await repository.updateStatus(findings.single, FindingStatus.confirmed);
 
       expect(
         (await repository.getAll()).first.status,
@@ -81,8 +81,17 @@ void main() {
       final repository = InMemoryAccountFindingRepository([]);
 
       await expectLater(
-        repository.updateStatus(0, FindingStatus.confirmed),
-        throwsRangeError,
+        repository.updateStatus(
+          AccountFinding(
+            serviceName: 'Missing',
+            primaryDomain: 'missing.example',
+            category: 'Test',
+            confidence: 0.5,
+            evidence: const [],
+          ),
+          FindingStatus.confirmed,
+        ),
+        throwsStateError,
       );
     });
   });

@@ -272,7 +272,7 @@ void main() {
       ),
     );
 
-    await repository.updateStatus(0, FindingStatus.confirmed);
+    await repository.updateStatus((await repository.getAll()).single, FindingStatus.confirmed);
 
     expect(
       (await repository.getAll()).single.status,
@@ -280,10 +280,49 @@ void main() {
     );
   });
 
-  test('rejects an invalid finding index', () async {
+  test('rejects a status update for a missing finding', () async {
     await expectLater(
-      repository.updateStatus(0, FindingStatus.confirmed),
-      throwsRangeError,
+      repository.updateStatus(
+        AccountFinding(
+          serviceName: 'Missing',
+          primaryDomain: 'missing.example',
+          category: 'Test',
+          confidence: 0.5,
+          evidence: const [],
+        ),
+        FindingStatus.confirmed,
+      ),
+      throwsStateError,
+    );
+  });
+
+  test('rejects ambiguous status updates instead of changing an arbitrary row',
+      () async {
+    for (var i = 0; i < 2; i++) {
+      await repository.add(
+        AccountFinding(
+          serviceName: 'Shared service',
+          primaryDomain: 'shared.example',
+          category: 'Test',
+          confidence: 0.5,
+          evidence: const [],
+        ),
+      );
+    }
+
+    await expectLater(
+      repository.updateStatus(
+        (await repository.getAll()).first,
+        FindingStatus.confirmed,
+      ),
+      throwsStateError,
+    );
+
+    expect(
+      (await repository.getAll()).every(
+        (finding) => finding.status == FindingStatus.needsReview,
+      ),
+      isTrue,
     );
   });
 

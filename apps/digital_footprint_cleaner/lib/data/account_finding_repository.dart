@@ -9,7 +9,7 @@ abstract interface class AccountFindingRepository {
 
   Future<void> add(AccountFinding finding);
 
-  Future<void> updateStatus(int index, FindingStatus status);
+  Future<void> updateStatus(AccountFinding finding, FindingStatus status);
 }
 
 /// Lightweight repository retained for the demo UI and fast unit tests.
@@ -29,10 +29,22 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
   }
 
   @override
-  Future<void> updateStatus(int index, FindingStatus status) async {
-    if (index < 0 || index >= _findings.length) {
-      throw RangeError.index(index, _findings, 'index');
+  Future<void> updateStatus(AccountFinding finding, FindingStatus status) async {
+    final matches = _findings
+        .where((item) =>
+            item.serviceName == finding.serviceName &&
+            item.primaryDomain == finding.primaryDomain)
+        .toList();
+
+    if (matches.length != 1) {
+      throw StateError(
+        'Expected exactly one finding for '
+        '${finding.serviceName} (${finding.primaryDomain}), '
+        'found ${matches.length}.',
+      );
     }
+
+    final index = _findings.indexOf(matches.single);
     _findings[index] = _findings[index].copyWith(status: status);
   }
 }
@@ -152,17 +164,23 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
   }
 
   @override
-  Future<void> updateStatus(int index, FindingStatus status) async {
+  Future<void> updateStatus(AccountFinding finding, FindingStatus status) async {
     final rows = await (_database.select(_database.accountFindings)
-          ..orderBy([(row) => OrderingTerm.asc(row.id)]))
+          ..where((row) =>
+              row.serviceName.equals(finding.serviceName) &
+              row.primaryDomain.equals(finding.primaryDomain)))
         .get();
 
-    if (index < 0 || index >= rows.length) {
-      throw RangeError.index(index, rows, 'index');
+    if (rows.length != 1) {
+      throw StateError(
+        'Expected exactly one finding for '
+        '${finding.serviceName} (${finding.primaryDomain}), '
+        'found ${rows.length}.',
+      );
     }
 
     await (_database.update(_database.accountFindings)
-          ..where((row) => row.id.equals(rows[index].id)))
+          ..where((row) => row.id.equals(rows.single.id)))
         .write(AccountFindingsCompanion(status: Value(status)));
   }
 }

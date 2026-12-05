@@ -294,9 +294,9 @@ class _AccountsPageState extends State<AccountsPage> {
     }
   }
 
-  Future<void> _updateStatus(int index, FindingStatus status) async {
+  Future<void> _updateStatus(AccountFinding finding, FindingStatus status) async {
     try {
-      await _repository.updateStatus(index, status);
+      await _repository.updateStatus(finding, status);
       await _loadFindings();
     } catch (_) {
       if (!mounted) return;
@@ -387,9 +387,9 @@ class _AccountsPageState extends State<AccountsPage> {
         for (final entry in visibleFindings)
           _AccountFindingCard(
             finding: entry.value,
-            onConfirm: () => _updateStatus(entry.key, FindingStatus.confirmed),
-            onDismiss: () => _updateStatus(entry.key, FindingStatus.dismissed),
-            onReset: () => _updateStatus(entry.key, FindingStatus.needsReview),
+            onConfirm: () => _updateStatus(entry.value, FindingStatus.confirmed),
+            onDismiss: () => _updateStatus(entry.value, FindingStatus.dismissed),
+            onReset: () => _updateStatus(entry.value, FindingStatus.needsReview),
           ),
       ],
     );
