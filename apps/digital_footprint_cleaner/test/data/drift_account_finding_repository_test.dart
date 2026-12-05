@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/domain/account_finding.dart';
@@ -19,6 +21,54 @@ void main() {
 
   test('uses schema version 1', () {
     expect(database.schemaVersion, 1);
+  });
+
+  test('persists findings after closing and reopening the database', () async {
+    final directory =
+        await Directory.systemTemp.createTemp('digital-footprint-cleaner-');
+    final file = File('${directory.path}/findings.sqlite');
+    final firstDatabase = AppDatabase(NativeDatabase(file));
+
+    try {
+      final firstRepository =
+          DriftAccountFindingRepository(firstDatabase);
+      await firstRepository.add(
+        AccountFinding(
+          serviceName: 'Spotify',
+          primaryDomain: 'spotify.com',
+          category: 'Streaming',
+          confidence: 0.8,
+          evidence: const [
+            AccountEvidence(
+              type: EvidenceType.senderDomain,
+              description: 'Mittente corrispondente',
+              observedValue: 'spotify.com',
+            ),
+          ],
+        ),
+      );
+      await firstDatabase.close();
+
+      final reopenedDatabase = AppDatabase(NativeDatabase(file));
+      try {
+        final findings =
+            await DriftAccountFindingRepository(reopenedDatabase).getAll();
+
+        expect(findings, hasLength(1));
+        expect(findings.single.serviceName, 'Spotify');
+        expect(findings.single.evidence, hasLength(1));
+        expect(
+          findings.single.evidence.single.observedValue,
+          'spotify.com',
+        );
+      } finally {
+        await reopenedDatabase.close();
+      }
+    } finally {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    }
   });
 
   test('persists a finding and its evidence', () async {
