@@ -57,7 +57,13 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
       throw StateError('No finding exists with identity $id.');
     }
 
-    _findings[index] = _findings[index].copyWith(status: status);
+    final storedFinding = _findings[index];
+    if (storedFinding.serviceName != finding.serviceName ||
+        storedFinding.primaryDomain != finding.primaryDomain) {
+      throw StateError('Finding identity $id does not match the stored record.');
+    }
+
+    _findings[index] = storedFinding.copyWith(status: status);
   }
 }
 
@@ -183,12 +189,30 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
       throw StateError('Cannot update a finding without a persisted identity.');
     }
 
-    final updatedRows = await (_database.update(_database.accountFindings)
-          ..where((row) => row.id.equals(id)))
-        .write(AccountFindingsCompanion(status: Value(status)));
+    await _database.transaction(() async {
+      final rows = await (_database.select(_database.accountFindings)
+            ..where((row) => row.id.equals(id)))
+          .get();
 
-    if (updatedRows != 1) {
-      throw StateError('Expected to update finding $id, updated $updatedRows rows.');
-    }
+      if (rows.isEmpty) {
+        throw StateError('No finding exists with identity $id.');
+      }
+
+      final storedFinding = rows.single;
+      if (storedFinding.serviceName != finding.serviceName ||
+          storedFinding.primaryDomain != finding.primaryDomain) {
+        throw StateError('Finding identity $id does not match the stored record.');
+      }
+
+      final updatedRows = await (_database.update(_database.accountFindings)
+            ..where((row) => row.id.equals(id)))
+          .write(AccountFindingsCompanion(status: Value(status)));
+
+      if (updatedRows != 1) {
+        throw StateError(
+          'Expected to update finding $id, updated $updatedRows rows.',
+        );
+      }
+    });
   }
 }

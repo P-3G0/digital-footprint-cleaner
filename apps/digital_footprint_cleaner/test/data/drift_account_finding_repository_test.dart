@@ -282,6 +282,38 @@ void main() {
     );
   });
 
+  test('rejects an ID that does not match the selected finding', () async {
+    await repository.add(
+      AccountFinding(
+        serviceName: 'Spotify',
+        primaryDomain: 'spotify.com',
+        category: 'Streaming',
+        confidence: 0.8,
+        evidence: const [],
+      ),
+    );
+
+    await expectLater(
+      repository.updateStatus(
+        AccountFinding(
+          id: 1,
+          serviceName: 'Different service',
+          primaryDomain: 'attacker.example',
+          category: 'Other',
+          confidence: 0.5,
+          evidence: const [],
+        ),
+        FindingStatus.confirmed,
+      ),
+      throwsStateError,
+    );
+
+    expect(
+      (await repository.getAll()).single.status,
+      FindingStatus.needsReview,
+    );
+  });
+
   test('rejects a status update for a missing finding', () async {
     await expectLater(
       repository.updateStatus(
