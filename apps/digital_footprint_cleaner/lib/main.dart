@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'domain/account_classifier.dart';
+import 'data/account_finding_repository.dart';
 import 'domain/account_finding.dart';
-import 'domain/initial_service_catalog.dart';
 
 void main() {
   runApp(const DigitalFootprintCleanerApp());
@@ -265,25 +264,20 @@ class AccountsPage extends StatefulWidget {
 class _AccountsPageState extends State<AccountsPage> {
   String _searchQuery = '';
   FindingStatus? _statusFilter;
+  late final AccountFindingRepository _repository;
+  late List<AccountFinding> _findings;
 
-  late final List<AccountFinding> _findings = const AccountClassifier(
-    catalog: initialServiceCatalog,
-  ).classify(const [
-    AccountEvidence(
-      type: EvidenceType.senderDomain,
-      description: 'Dominio mittente corrispondente al catalogo',
-      observedValue: 'spotify.com',
-    ),
-    AccountEvidence(
-      type: EvidenceType.linkDomain,
-      description: 'Dominio di un collegamento corrispondente al catalogo',
-      observedValue: 'https://www.dropbox.com/account',
-    ),
-  ]);
+  @override
+  void initState() {
+    super.initState();
+    _repository = createDemoAccountFindingRepository();
+    _findings = _repository.getAll();
+  }
 
   void _updateStatus(int index, FindingStatus status) {
     setState(() {
-      _findings[index] = _findings[index].copyWith(status: status);
+      _repository.updateStatus(index, status);
+      _findings = _repository.getAll();
     });
   }
 
