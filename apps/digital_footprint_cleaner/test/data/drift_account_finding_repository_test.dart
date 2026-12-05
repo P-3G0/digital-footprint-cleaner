@@ -80,6 +80,39 @@ void main() {
     );
   });
 
+
+  test('rolls back a finding when evidence insertion fails', () async {
+    await database.customStatement('''
+      CREATE TRIGGER reject_evidence_insert
+      BEFORE INSERT ON account_evidence_entries
+      BEGIN
+        SELECT RAISE(ABORT, 'forced evidence insert failure');
+      END;
+    ''');
+
+    final finding = AccountFinding(
+      serviceName: 'Spotify',
+      primaryDomain: 'spotify.com',
+      category: 'Streaming',
+      confidence: 0.8,
+      evidence: const [
+        AccountEvidence(
+          type: EvidenceType.senderDomain,
+          description: 'Mittente corrispondente',
+          observedValue: 'spotify.com',
+        ),
+      ],
+    );
+
+    await expectLater(repository.add(finding), throwsA(isA<Exception>()));
+
+    expect(await database.select(database.accountFindings).get(), isEmpty);
+    expect(
+      await database.select(database.accountEvidenceEntries).get(),
+      isEmpty,
+    );
+  });
+
   test('cascades evidence deletion with its finding', () async {
     await repository.add(
       AccountFinding(
