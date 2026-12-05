@@ -38,6 +38,47 @@ void main() {
       expect(confirmed.confidence, finding.confidence);
     });
 
+    test('rejects confidence below zero', () {
+      expect(
+        () => AccountFinding(
+          serviceName: 'A',
+          primaryDomain: 'a.test',
+          category: 'Other',
+          confidence: -0.01,
+          evidence: const [],
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('rejects confidence above one', () {
+      expect(
+        () => AccountFinding(
+          serviceName: 'A',
+          primaryDomain: 'a.test',
+          category: 'Other',
+          confidence: 1.01,
+          evidence: const [],
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('rejects non-finite confidence', () {
+      for (final value in [double.nan, double.infinity, double.negativeInfinity]) {
+        expect(
+          () => AccountFinding(
+            serviceName: 'A',
+            primaryDomain: 'a.test',
+            category: 'Other',
+            confidence: value,
+            evidence: const [],
+          ),
+          throwsArgumentError,
+        );
+      }
+    });
+
     test('accepts confidence boundaries', () {
       final minimum = AccountFinding(
         serviceName: 'A',

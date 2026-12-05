@@ -33,8 +33,15 @@ class AccountFinding {
     required this.confidence,
     required this.evidence,
     this.status = FindingStatus.needsReview,
-  }) : assert(confidence >= 0 && confidence <= 1,
-            'Confidence must be between 0 and 1');
+  }) {
+    if (!confidence.isFinite || confidence < 0 || confidence > 1) {
+      throw ArgumentError.value(
+        confidence,
+        'confidence',
+        'Must be a finite number between 0 and 1',
+      );
+    }
+  }
 
   final String serviceName;
   final String primaryDomain;
