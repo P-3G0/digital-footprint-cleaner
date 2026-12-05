@@ -87,7 +87,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
           primaryDomain: row.primaryDomain,
           category: row.category,
           confidence: row.confidence,
-          status: row.status,
+          status: row.status.value,
           evidence: evidenceRows
               .map(
                 (evidence) => AccountEvidence(
