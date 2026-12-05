@@ -263,6 +263,9 @@ class AccountsPage extends StatefulWidget {
 }
 
 class _AccountsPageState extends State<AccountsPage> {
+  String _searchQuery = '';
+  FindingStatus? _statusFilter;
+
   late final List<AccountFinding> _findings = const AccountClassifier(
     catalog: initialServiceCatalog,
   ).classify(const [
@@ -286,6 +289,17 @@ class _AccountsPageState extends State<AccountsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final visibleFindings = _findings.asMap().entries.where((entry) {
+      final finding = entry.value;
+      final matchesStatus =
+          _statusFilter == null || finding.status == _statusFilter;
+      final query = _searchQuery.trim().toLowerCase();
+      final matchesQuery = query.isEmpty ||
+          finding.serviceName.toLowerCase().contains(query) ||
+          finding.primaryDomain.toLowerCase().contains(query);
+      return matchesStatus && matchesQuery;
+    }).toList();
+
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -293,17 +307,61 @@ class _AccountsPageState extends State<AccountsPage> {
         const SizedBox(height: 6),
         const Text('Anteprima con dati dimostrativi: non proviene da Gmail.'),
         const SizedBox(height: 16),
+        TextField(
+          key: const Key('account-search-field'),
+          decoration: const InputDecoration(
+            labelText: 'Cerca servizio o dominio',
+            prefixIcon: Icon(Icons.search),
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (value) => setState(() => _searchQuery = value),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          children: [
+            ChoiceChip(
+              label: const Text('Tutti'),
+              selected: _statusFilter == null,
+              onSelected: (_) => setState(() => _statusFilter = null),
+            ),
+            ChoiceChip(
+              label: const Text('Da verificare'),
+              selected: _statusFilter == FindingStatus.needsReview,
+              onSelected: (_) =>
+                  setState(() => _statusFilter = FindingStatus.needsReview),
+            ),
+            ChoiceChip(
+              label: const Text('Confermati'),
+              selected: _statusFilter == FindingStatus.confirmed,
+              onSelected: (_) =>
+                  setState(() => _statusFilter = FindingStatus.confirmed),
+            ),
+            ChoiceChip(
+              label: const Text('Esclusi'),
+              selected: _statusFilter == FindingStatus.dismissed,
+              onSelected: (_) =>
+                  setState(() => _statusFilter = FindingStatus.dismissed),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         if (_findings.isEmpty)
           const Card(child: Padding(
             padding: EdgeInsets.all(20),
             child: Text('Nessun servizio individuato. Avvia una scansione quando Gmail sarà collegato.'),
+          ))
+        else if (visibleFindings.isEmpty)
+          const Card(child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Text('Nessun servizio corrisponde ai filtri selezionati.'),
           )),
-        for (var i = 0; i < _findings.length; i++)
+        for (final entry in visibleFindings)
           _AccountFindingCard(
-            finding: _findings[i],
-            onConfirm: () => _updateStatus(i, FindingStatus.confirmed),
-            onDismiss: () => _updateStatus(i, FindingStatus.dismissed),
-            onReset: () => _updateStatus(i, FindingStatus.needsReview),
+            finding: entry.value,
+            onConfirm: () => _updateStatus(entry.key, FindingStatus.confirmed),
+            onDismiss: () => _updateStatus(entry.key, FindingStatus.dismissed),
+            onReset: () => _updateStatus(entry.key, FindingStatus.needsReview),
           ),
       ],
     );
