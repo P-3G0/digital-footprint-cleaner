@@ -75,6 +75,38 @@ void main() {
       expect(finding.evidence, hasLength(1));
     });
 
+    test('copyWith preserves the persisted identity', () {
+      final finding = AccountFinding(
+        id: 42,
+        serviceName: 'Example Service',
+        primaryDomain: 'example.test',
+        category: 'Shopping',
+        confidence: 0.85,
+        evidence: const [],
+      );
+
+      final updated = finding.copyWith(status: FindingStatus.confirmed);
+
+      expect(updated.id, 42);
+      expect(updated.status, FindingStatus.confirmed);
+    });
+
+    test('rejects non-positive persisted identities', () {
+      for (final id in [0, -1]) {
+        expect(
+          () => AccountFinding(
+            id: id,
+            serviceName: 'A',
+            primaryDomain: 'a.test',
+            category: 'Other',
+            confidence: 0.5,
+            evidence: const [],
+          ),
+          throwsArgumentError,
+        );
+      }
+    });
+
     test('copyWith changes status without losing other data', () {
       final finding = AccountFinding(
         serviceName: 'Example Service',

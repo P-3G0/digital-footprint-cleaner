@@ -13,11 +13,23 @@ abstract interface class AccountFindingRepository {
 }
 
 /// Lightweight repository retained for the demo UI and fast unit tests.
+AccountFinding _findingWithId(AccountFinding finding, int id) {
+  return AccountFinding(
+    id: id,
+    serviceName: finding.serviceName,
+    primaryDomain: finding.primaryDomain,
+    category: finding.category,
+    confidence: finding.confidence,
+    evidence: finding.evidence,
+    status: finding.status,
+  );
+}
+
 class InMemoryAccountFindingRepository implements AccountFindingRepository {
   InMemoryAccountFindingRepository(List<AccountFinding> initialFindings)
       : _findings = List<AccountFinding>.generate(
           initialFindings.length,
-          (index) => initialFindings[index].copyWith(id: index + 1),
+          (index) => _findingWithId(initialFindings[index], index + 1),
         ),
         _nextId = initialFindings.length + 1;
 
@@ -30,7 +42,7 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
 
   @override
   Future<void> add(AccountFinding finding) async {
-    _findings.add(finding.copyWith(id: _nextId++));
+    _findings.add(_findingWithId(finding, _nextId++));
   }
 
   @override

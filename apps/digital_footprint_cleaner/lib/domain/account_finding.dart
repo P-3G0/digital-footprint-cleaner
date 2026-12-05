@@ -35,6 +35,9 @@ class AccountFinding {
     required List<AccountEvidence> evidence,
     this.status = FindingStatus.needsReview,
   }) : evidence = List<AccountEvidence>.unmodifiable(evidence) {
+    if (id != null && id <= 0) {
+      throw ArgumentError.value(id, 'id', 'Must be a positive persisted ID');
+    }
     if (!confidence.isFinite || confidence < 0 || confidence > 1) {
       throw ArgumentError.value(
         confidence,
@@ -55,7 +58,6 @@ class AccountFinding {
   final FindingStatus status;
 
   AccountFinding copyWith({
-    int? id,
     String? serviceName,
     String? primaryDomain,
     String? category,
@@ -64,7 +66,7 @@ class AccountFinding {
     FindingStatus? status,
   }) {
     return AccountFinding(
-      id: id ?? this.id,
+      id: this.id,
       serviceName: serviceName ?? this.serviceName,
       primaryDomain: primaryDomain ?? this.primaryDomain,
       category: category ?? this.category,
