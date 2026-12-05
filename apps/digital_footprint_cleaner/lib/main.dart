@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'domain/account_classifier.dart';
+import 'domain/account_finding.dart';
+import 'domain/initial_service_catalog.dart';
+
 void main() {
   runApp(const DigitalFootprintCleanerApp());
 }
@@ -251,17 +255,131 @@ class MetricCard extends StatelessWidget {
   }
 }
 
-class AccountsPage extends StatelessWidget {
+class AccountsPage extends StatefulWidget {
   const AccountsPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const PlaceholderPage(
-        icon: Icons.language,
-        title: 'Account trovati',
-        description:
-            'Qui verranno mostrati i servizi individuati, con stato, '
-            'categoria, evidenze e collegamenti per gestirli.',
-      );
+  State<AccountsPage> createState() => _AccountsPageState();
+}
+
+class _AccountsPageState extends State<AccountsPage> {
+  late final List<AccountFinding> _findings = const AccountClassifier(
+    catalog: initialServiceCatalog,
+  ).classify(const [
+    AccountEvidence(
+      type: EvidenceType.senderDomain,
+      description: 'Dominio mittente corrispondente al catalogo',
+      observedValue: 'spotify.com',
+    ),
+    AccountEvidence(
+      type: EvidenceType.linkDomain,
+      description: 'Dominio di un collegamento corrispondente al catalogo',
+      observedValue: 'https://www.dropbox.com/account',
+    ),
+  ]);
+
+  void _updateStatus(int index, FindingStatus status) {
+    setState(() {
+      _findings[index] = _findings[index].copyWith(status: status);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text('Servizi individuati', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 6),
+        const Text('Anteprima con dati dimostrativi: non proviene da Gmail.'),
+        const SizedBox(height: 16),
+        if (_findings.isEmpty)
+          const Card(child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Text('Nessun servizio individuato. Avvia una scansione quando Gmail sarà collegato.'),
+          )),
+        for (var i = 0; i < _findings.length; i++)
+          _AccountFindingCard(
+            finding: _findings[i],
+            onConfirm: () => _updateStatus(i, FindingStatus.confirmed),
+            onDismiss: () => _updateStatus(i, FindingStatus.dismissed),
+            onReset: () => _updateStatus(i, FindingStatus.needsReview),
+          ),
+      ],
+    );
+  }
+}
+
+class _AccountFindingCard extends StatelessWidget {
+  const _AccountFindingCard({
+    required this.finding,
+    required this.onConfirm,
+    required this.onDismiss,
+    required this.onReset,
+  });
+
+  final AccountFinding finding;
+  final VoidCallback onConfirm;
+  final VoidCallback onDismiss;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final statusLabel = switch (finding.status) {
+      FindingStatus.needsReview => 'Da verificare',
+      FindingStatus.confirmed => 'Confermato',
+      FindingStatus.dismissed => 'Escluso',
+    };
+    final statusColor = switch (finding.status) {
+      FindingStatus.needsReview => Colors.orange,
+      FindingStatus.confirmed => Colors.green,
+      FindingStatus.dismissed => Colors.grey,
+    };
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Expanded(child: Text(finding.serviceName,
+                  style: Theme.of(context).textTheme.titleLarge)),
+              Chip(label: Text(statusLabel), side: BorderSide(color: statusColor)),
+            ]),
+            Text('${finding.category} · ${finding.primaryDomain}'),
+            const SizedBox(height: 8),
+            Text('Affidabilità indicativa: ${(finding.confidence * 100).round()}%'),
+            const SizedBox(height: 8),
+            Text('Evidenze: ${finding.evidence.length}'),
+            for (final evidence in finding.evidence)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('• ${evidence.description}'),
+              ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              if (finding.status != FindingStatus.confirmed)
+                OutlinedButton.icon(
+                  onPressed: onConfirm,
+                  icon: const Icon(Icons.check),
+                  label: const Text('Conferma'),
+                ),
+              if (finding.status != FindingStatus.dismissed)
+                OutlinedButton.icon(
+                  onPressed: onDismiss,
+                  icon: const Icon(Icons.close),
+                  label: const Text('Escludi'),
+                ),
+              if (finding.status != FindingStatus.needsReview)
+                TextButton(onPressed: onReset, child: const Text('Annulla decisione')),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class ScanPage extends StatelessWidget {
