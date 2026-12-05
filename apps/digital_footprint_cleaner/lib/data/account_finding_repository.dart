@@ -110,6 +110,8 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
 
   @override
   Future<List<AccountFinding>> getAll() async {
+    // Keep the findings and evidence reads on the same database snapshot.
+    return _database.transaction(() async {
     final rows = await (_database.select(_database.accountFindings)
           ..orderBy([(row) => OrderingTerm.asc(row.id)]))
         .get();
@@ -155,6 +157,8 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
           ),
         ),
     );
+  
+    });
   }
 
   /// Adds a finding and its evidence atomically.
