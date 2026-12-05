@@ -1,14 +1,26 @@
 import 'package:flutter/material.dart';
 
 import 'data/account_finding_repository.dart';
+import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
 
 void main() {
-  runApp(const DigitalFootprintCleanerApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  final database = AppDatabase.defaults();
+  runApp(
+    DigitalFootprintCleanerApp(
+      repository: DriftAccountFindingRepository(database),
+    ),
+  );
 }
 
 class DigitalFootprintCleanerApp extends StatelessWidget {
-  const DigitalFootprintCleanerApp({super.key});
+  const DigitalFootprintCleanerApp({
+    required this.repository,
+    super.key,
+  });
+
+  final AccountFindingRepository repository;
 
   @override
   Widget build(BuildContext context) {
@@ -23,13 +35,15 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
         useMaterial3: true,
         scaffoldBackgroundColor: const Color(0xFFF7F8FC),
       ),
-      home: const HomeShell(),
+      home: HomeShell(repository: repository),
     );
   }
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  const HomeShell({required this.repository, super.key});
+
+  final AccountFindingRepository repository;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -38,12 +52,18 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
 
-  static const _pages = <Widget>[
-    DashboardPage(),
-    AccountsPage(),
-    ScanPage(),
-    PrivacyPage(),
-  ];
+  late final List<Widget> _pages;
+
+  @override
+  void initState() {
+    super.initState();
+    _pages = [
+      const DashboardPage(),
+      AccountsPage(repository: widget.repository),
+      const ScanPage(),
+      const PrivacyPage(),
+    ];
+  }
 
   static const _titles = <String>[
     'Panoramica',
@@ -255,7 +275,9 @@ class MetricCard extends StatelessWidget {
 }
 
 class AccountsPage extends StatefulWidget {
-  const AccountsPage({super.key});
+  const AccountsPage({required this.repository, super.key});
+
+  final AccountFindingRepository repository;
 
   @override
   State<AccountsPage> createState() => _AccountsPageState();
@@ -264,7 +286,6 @@ class AccountsPage extends StatefulWidget {
 class _AccountsPageState extends State<AccountsPage> {
   String _searchQuery = '';
   FindingStatus? _statusFilter;
-  late final AccountFindingRepository _repository;
   List<AccountFinding> _findings = [];
   bool _isLoading = true;
   String? _loadError;
@@ -272,13 +293,12 @@ class _AccountsPageState extends State<AccountsPage> {
   @override
   void initState() {
     super.initState();
-    _repository = createDemoAccountFindingRepository();
     _loadFindings();
   }
 
   Future<void> _loadFindings() async {
     try {
-      final findings = await _repository.getAll();
+      final findings = await widget.repository.getAll();
       if (!mounted) return;
       setState(() {
         _findings = findings;
@@ -296,7 +316,7 @@ class _AccountsPageState extends State<AccountsPage> {
 
   Future<void> _updateStatus(AccountFinding finding, FindingStatus status) async {
     try {
-      await _repository.updateStatus(finding, status);
+      await widget.repository.updateStatus(finding, status);
       await _loadFindings();
     } catch (_) {
       if (!mounted) return;
@@ -333,7 +353,7 @@ class _AccountsPageState extends State<AccountsPage> {
             ),
           ),
         const SizedBox(height: 6),
-        const Text('Anteprima con dati dimostrativi: non proviene da Gmail.'),
+        const Text('I risultati sono salvati localmente su questo dispositivo. La connessione Gmail non è ancora attiva.'),
         const SizedBox(height: 16),
         TextField(
           key: const Key('account-search-field'),

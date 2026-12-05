@@ -9,8 +9,11 @@ separate from the existing Python/Windows prototype in `app/`.
 - Responsive navigation: bottom navigation on narrow screens and navigation rail
   on wider screens.
 - Initial dashboard and placeholder sections for accounts, email scan, and privacy.
-- Demonstration-only empty metrics; no real email data is loaded.
-- Gmail OAuth, scanning, persistence, and backend calls are not implemented.
+- Account findings and user decisions are wired to the local Drift/SQLite repository.
+- The production app starts with an empty local database; sample records are used only by automated UI tests.
+- No real email data is loaded.
+- Gmail OAuth and scanning are not implemented.
+- The backend is not called by the Flutter client.
 
 ## Run locally
 

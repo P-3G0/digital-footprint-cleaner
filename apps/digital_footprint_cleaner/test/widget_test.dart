@@ -1,4 +1,5 @@
 import 'package:digital_footprint_cleaner/main.dart';
+import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:flutter/foundation.dart' show Key;
 import 'package:flutter/material.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   testWidgets('shows dashboard and navigation destinations',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const DigitalFootprintCleanerApp());
+    await tester.pumpWidget(DigitalFootprintCleanerApp(repository: createDemoAccountFindingRepository()));
 
     expect(find.text('Panoramica'), findsNWidgets(2));
     expect(find.text('Account individuati'), findsOneWidget);
@@ -33,16 +34,12 @@ void main() {
 
   testWidgets('allows reviewing and changing account finding decisions',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const DigitalFootprintCleanerApp());
+    await tester.pumpWidget(DigitalFootprintCleanerApp(repository: createDemoAccountFindingRepository()));
 
     await tester.tap(find.text('Account').last);
     await tester.pumpAndSettle();
 
     expect(find.text('Servizi individuati'), findsOneWidget);
-    expect(
-      find.text('Anteprima con dati dimostrativi: non proviene da Gmail.'),
-      findsOneWidget,
-    );
     expect(find.text('Spotify'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Dropbox'),
