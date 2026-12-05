@@ -1,0 +1,74 @@
+name: Flutter platform builds
+
+on:
+  push:
+    branches:
+      - feature/multiplatform-foundation
+    paths:
+      - "apps/digital_footprint_cleaner/**"
+      - ".github/workflows/flutter-platform-build.yml"
+  pull_request:
+    paths:
+      - "apps/digital_footprint_cleaner/**"
+      - ".github/workflows/flutter-platform-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-web:
+    name: Build Flutter Web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/digital_footprint_cleaner
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Web platform files
+        run: flutter create --platforms=web .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Drift code
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build Web release
+        run: flutter build web --release
+
+  build-windows:
+    name: Build Flutter Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/digital_footprint_cleaner
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Windows platform files
+        run: flutter create --platforms=windows .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Drift code
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build Windows release
+        run: flutter build windows --release
