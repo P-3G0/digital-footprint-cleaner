@@ -1,54 +1,96 @@
-import '../domain/account_classifier.dart';
+import 'package:drift/drift.dart';
+
 import '../domain/account_finding.dart';
-import '../domain/initial_service_catalog.dart';
+import 'app_database.dart';
 
 /// Asynchronous local contract for reading and updating discovered accounts.
-///
-/// Implementations can use SQLite or another platform-specific local store
-/// without coupling the UI to a storage engine.
 abstract interface class AccountFindingRepository {
   Future<List<AccountFinding>> getAll();
 
   Future<void> updateStatus(int index, FindingStatus status);
 }
 
-/// In-memory implementation used until persistent local storage is added.
-class InMemoryAccountFindingRepository implements AccountFindingRepository {
-  InMemoryAccountFindingRepository(Iterable<AccountFinding> initialFindings)
-      : _findings = List<AccountFinding>.of(initialFindings);
+/// SQLite-backed implementation. The UI remains independent of Drift.
+class DriftAccountFindingRepository implements AccountFindingRepository {
+  DriftAccountFindingRepository(this._database);
 
-  final List<AccountFinding> _findings;
+  final AppDatabase _database;
 
   @override
-  Future<List<AccountFinding>> getAll() async =>
-      List<AccountFinding>.unmodifiable(_findings);
+  Future<List<AccountFinding>> getAll() async {
+    final rows = await (_database.select(_database.accountFindings)
+          ..orderBy([(row) => OrderingTerm.asc(row.id)]))
+        .get();
+
+    final findings = <AccountFinding>[];
+    for (final row in rows) {
+      final evidenceRows = await (_database.select(
+        _database.accountEvidenceEntries,
+      )..where((evidence) => evidence.findingId.equals(row.id)))
+          .get();
+
+      findings.add(
+        AccountFinding(
+          serviceName: row.serviceName,
+          primaryDomain: row.primaryDomain,
+          category: row.category,
+          confidence: row.confidence,
+          status: row.status,
+          evidence: evidenceRows
+              .map(
+                (evidence) => AccountEvidence(
+                  type: evidence.type,
+                  description: evidence.description,
+                  observedAt: evidence.observedAt,
+                  observedValue: evidence.observedValue,
+                ),
+              )
+              .toList(growable: false),
+        ),
+      );
+    }
+    return findings;
+  }
+
+  /// Adds a finding and its evidence atomically.
+  Future<void> add(AccountFinding finding) async {
+    await _database.transaction(() async {
+      final findingId = await _database.into(_database.accountFindings).insert(
+            AccountFindingsCompanion.insert(
+              serviceName: finding.serviceName,
+              primaryDomain: finding.primaryDomain,
+              category: finding.category,
+              confidence: finding.confidence,
+              status: Value(finding.status),
+            ),
+          );
+
+      for (final evidence in finding.evidence) {
+        await _database.into(_database.accountEvidenceEntries).insert(
+              AccountEvidenceEntriesCompanion.insert(
+                findingId: findingId,
+                type: evidence.type,
+                description: evidence.description,
+                observedAt: Value(evidence.observedAt),
+                observedValue: Value(evidence.observedValue),
+              ),
+            );
+      }
+    });
+  }
 
   @override
   Future<void> updateStatus(int index, FindingStatus status) async {
-    if (index < 0 || index >= _findings.length) {
-      throw RangeError.index(index, _findings, 'index');
+    final rows = await (_database.select(_database.accountFindings)
+          ..orderBy([(row) => OrderingTerm.asc(row.id)]))
+        .get();
+
+    if (index < 0 || index >= rows.length) {
+      throw RangeError.index(index, rows, 'index');
     }
 
-    _findings[index] = _findings[index].copyWith(status: status);
+    await (_database.update(_database.accountFindings)
+          ..where((row) => row.id.equals(rows[index].id)))
+        .write(AccountFindingsCompanion(status: Value(status)));
   }
-}
-
-/// Creates the clearly labelled sample data shown in the prototype.
-AccountFindingRepository createDemoAccountFindingRepository() {
-  final findings = const AccountClassifier(
-    catalog: initialServiceCatalog,
-  ).classify(const [
-    AccountEvidence(
-      type: EvidenceType.senderDomain,
-      description: 'Dominio mittente corrispondente al catalogo',
-      observedValue: 'spotify.com',
-    ),
-    AccountEvidence(
-      type: EvidenceType.linkDomain,
-      description: 'Dominio di un collegamento corrispondente al catalogo',
-      observedValue: 'https://www.dropbox.com/account',
-    ),
-  ]);
-
-  return InMemoryAccountFindingRepository(findings);
 }
