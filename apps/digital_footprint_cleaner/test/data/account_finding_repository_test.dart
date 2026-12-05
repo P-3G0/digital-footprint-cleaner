@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('InMemoryAccountFindingRepository', () {
-    test('returns an immutable snapshot of the initial findings', () {
+    test('returns an immutable snapshot of the initial findings', () async {
       final repository = InMemoryAccountFindingRepository([
         AccountFinding(
           serviceName: 'Spotify',
@@ -15,7 +15,7 @@ void main() {
         ),
       ]);
 
-      final findings = repository.getAll();
+      final findings = await repository.getAll();
 
       expect(findings, hasLength(1));
       expect(findings.first.serviceName, 'Spotify');
@@ -33,7 +33,7 @@ void main() {
       );
     });
 
-    test('updates the status of the selected finding', () {
+    test('updates the status of the selected finding', () async {
       final repository = InMemoryAccountFindingRepository([
         AccountFinding(
           serviceName: 'Spotify',
@@ -44,23 +44,27 @@ void main() {
         ),
       ]);
 
-      repository.updateStatus(0, FindingStatus.confirmed);
-
-      expect(repository.getAll().first.status, FindingStatus.confirmed);
-    });
-
-    test('rejects an invalid finding index', () {
-      final repository = InMemoryAccountFindingRepository([]);
+      await repository.updateStatus(0, FindingStatus.confirmed);
 
       expect(
-        () => repository.updateStatus(0, FindingStatus.confirmed),
+        (await repository.getAll()).first.status,
+        FindingStatus.confirmed,
+      );
+    });
+
+    test('rejects an invalid finding index', () async {
+      final repository = InMemoryAccountFindingRepository([]);
+
+      await expectLater(
+        repository.updateStatus(0, FindingStatus.confirmed),
         throwsRangeError,
       );
     });
   });
 
-  test('demo repository contains only the two labelled sample findings', () {
-    final findings = createDemoAccountFindingRepository().getAll();
+  test('demo repository contains only the two labelled sample findings',
+      () async {
+    final findings = await createDemoAccountFindingRepository().getAll();
 
     expect(
       findings.map((finding) => finding.serviceName),
