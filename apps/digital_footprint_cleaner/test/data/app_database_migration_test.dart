@@ -78,6 +78,17 @@ void main() {
         """),
         throwsA(isA<Exception>()),
       );
+
+      await expectLater(
+        database.customStatement(
+          'UPDATE account_findings SET confidence = -0.01 WHERE id = 7',
+        ),
+        throwsA(isA<Exception>()),
+      );
+
+      // A rejected update must leave the legacy row unchanged.
+      final preserved = await database.select(database.accountFindings).get();
+      expect(preserved.single.confidence, 0.8);
     } finally {
       await database.close();
       if (await directory.exists()) {
