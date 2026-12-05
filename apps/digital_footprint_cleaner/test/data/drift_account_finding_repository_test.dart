@@ -185,6 +185,21 @@ void main() {
         0.5);
   });
 
+  test('database rejects infinite confidence values', () async {
+    for (final confidence in ['1e999', '-1e999']) {
+      await expectLater(
+        database.customStatement('''
+          INSERT INTO account_findings
+            (service_name, primary_domain, category, confidence, status)
+          VALUES
+            ('Infinite', 'infinite.example', 'Test', $confidence, 'needsReview')
+        '''),
+        throwsA(isA<Exception>()),
+      );
+    }
+    expect(await database.select(database.accountFindings).get(), isEmpty);
+  });
+
   test('database accepts confidence boundary values', () async {
     await repository.add(
       AccountFinding(
