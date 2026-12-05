@@ -6,7 +6,7 @@ void main() {
       (WidgetTester tester) async {
     await tester.pumpWidget(const DigitalFootprintCleanerApp());
 
-    expect(find.text('Panoramica'), findsOneWidget);
+    expect(find.text('Panoramica'), findsNWidgets(2));
     expect(find.text('Account individuati'), findsOneWidget);
     expect(find.text('Inizia in sicurezza'), findsOneWidget);
 
