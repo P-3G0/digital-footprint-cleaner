@@ -20,7 +20,7 @@ void main() {
       AccountEvidence(
         type: EvidenceType.senderDomain,
         description: 'Sender domain matched the local catalog',
-        observedValue: 'no-reply@spotify.com',
+        observedValue: 'spotify.com',
       ),
     ]);
 
