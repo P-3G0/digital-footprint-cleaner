@@ -58,7 +58,7 @@ void main() {
       expect(findings.single.evidence.single.observedValue, 'spotify.com');
     });
 
-    test('updates the status of the selected finding', () async {
+    test('updates the status using the finding identity', () async {
       final repository = InMemoryAccountFindingRepository([
         AccountFinding(
           serviceName: 'Spotify',
@@ -69,7 +69,8 @@ void main() {
         ),
       ]);
 
-      await repository.updateStatus(findings.single, FindingStatus.confirmed);
+      final finding = (await repository.getAll()).single;
+      await repository.updateStatus(finding, FindingStatus.confirmed);
 
       expect(
         (await repository.getAll()).first.status,
@@ -77,7 +78,7 @@ void main() {
       );
     });
 
-    test('rejects an invalid finding index', () async {
+    test('rejects a status update for a missing finding', () async {
       final repository = InMemoryAccountFindingRepository([]);
 
       await expectLater(
