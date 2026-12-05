@@ -2,14 +2,14 @@ import '../domain/account_classifier.dart';
 import '../domain/account_finding.dart';
 import '../domain/initial_service_catalog.dart';
 
-/// Local contract for reading and updating discovered accounts.
+/// Asynchronous local contract for reading and updating discovered accounts.
 ///
-/// Implementations can later be backed by SQLite without coupling the UI
-/// to a specific storage engine.
+/// Implementations can use SQLite or another platform-specific local store
+/// without coupling the UI to a storage engine.
 abstract interface class AccountFindingRepository {
-  List<AccountFinding> getAll();
+  Future<List<AccountFinding>> getAll();
 
-  void updateStatus(int index, FindingStatus status);
+  Future<void> updateStatus(int index, FindingStatus status);
 }
 
 /// In-memory implementation used until persistent local storage is added.
@@ -20,10 +20,11 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
   final List<AccountFinding> _findings;
 
   @override
-  List<AccountFinding> getAll() => List<AccountFinding>.unmodifiable(_findings);
+  Future<List<AccountFinding>> getAll() async =>
+      List<AccountFinding>.unmodifiable(_findings);
 
   @override
-  void updateStatus(int index, FindingStatus status) {
+  Future<void> updateStatus(int index, FindingStatus status) async {
     if (index < 0 || index >= _findings.length) {
       throw RangeError.index(index, _findings, 'index');
     }
