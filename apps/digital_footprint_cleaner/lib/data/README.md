@@ -16,5 +16,8 @@ dart run build_runner build --delete-conflicting-outputs
 ```
 
 The generated `app_database.g.dart` is produced by CI before analysis and tests.
-The production UI still uses the demo in-memory repository until platform-specific
-database opening and Web worker/WASM setup are validated.
+The production UI still uses the demo in-memory repository. `AppDatabase.defaults()`
+provides the platform-aware Drift entry point for Android, iOS, Windows and macOS.
+Web must not use this entry point in a deployed build until the matching
+`sqlite3.wasm` and Drift worker assets are added and browser persistence is tested.
+The constructor accepting a custom executor remains available for isolated tests.

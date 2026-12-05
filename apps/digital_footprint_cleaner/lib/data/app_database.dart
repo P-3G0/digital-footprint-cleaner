@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
 
 import '../domain/account_finding.dart';
 
@@ -35,6 +36,14 @@ class AccountEvidenceEntries extends Table {
 
 @DriftDatabase(tables: [AccountFindings, AccountEvidenceEntries])
 class AppDatabase extends _$AppDatabase {
+  /// Opens the persistent database in the platform's application storage.
+  ///
+  /// Web deployments must provide the matching Drift WASM and worker assets
+  /// before this constructor is used in the web application.
+  AppDatabase.defaults()
+      : super(driftDatabase(name: 'digital_footprint_cleaner'));
+
+  /// Accepts a custom executor for tests and controlled integrations.
   AppDatabase(super.executor);
 
   @override

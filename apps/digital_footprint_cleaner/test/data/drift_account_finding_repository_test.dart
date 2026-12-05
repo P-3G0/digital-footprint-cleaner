@@ -17,6 +17,10 @@ void main() {
     await database.close();
   });
 
+  test('uses schema version 1', () {
+    expect(database.schemaVersion, 1);
+  });
+
   test('persists a finding and its evidence', () async {
     final finding = AccountFinding(
       serviceName: 'Spotify',
