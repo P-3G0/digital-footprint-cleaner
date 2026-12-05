@@ -47,11 +47,41 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  Future<void> _createConfidenceTriggers() async {
+    await customStatement('''
+      CREATE TRIGGER IF NOT EXISTS account_findings_confidence_insert
+      BEFORE INSERT ON account_findings
+      FOR EACH ROW
+      WHEN NEW.confidence < 0 OR NEW.confidence > 1
+      BEGIN
+        SELECT RAISE(ABORT, 'confidence must be between 0 and 1');
+      END;
+    ''');
+
+    await customStatement('''
+      CREATE TRIGGER IF NOT EXISTS account_findings_confidence_update
+      BEFORE UPDATE OF confidence ON account_findings
+      FOR EACH ROW
+      WHEN NEW.confidence < 0 OR NEW.confidence > 1
+      BEGIN
+        SELECT RAISE(ABORT, 'confidence must be between 0 and 1');
+      END;
+    ''');
+  }
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) => m.createAll(),
+        onCreate: (m) async {
+          await m.createAll();
+          await _createConfidenceTriggers();
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await _createConfidenceTriggers();
+          }
+        },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
         },

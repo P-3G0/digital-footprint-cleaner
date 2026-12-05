@@ -19,8 +19,8 @@ void main() {
     await database.close();
   });
 
-  test('uses schema version 1', () {
-    expect(database.schemaVersion, 1);
+  test('uses schema version 2', () {
+    expect(database.schemaVersion, 2);
   });
 
   test('persists findings after closing and reopening the database', () async {
@@ -149,6 +149,66 @@ void main() {
     expect(loaded[0].evidence[1].description, 'Spotify manual evidence');
     expect(loaded[1].evidence, hasLength(1));
     expect(loaded[1].evidence.single.observedValue, 'dropbox.com');
+  });
+
+  test('database rejects confidence outside the allowed range', () async {
+    for (final confidence in [-0.01, 1.01]) {
+      await expectLater(
+        database.customStatement('''
+          INSERT INTO account_findings
+            (service_name, primary_domain, category, confidence, status)
+          VALUES
+            ('Invalid', 'invalid.example', 'Test', $confidence, 'needsReview')
+        '''),
+        throwsA(isA<Exception>()),
+      );
+    }
+
+    await repository.add(
+      AccountFinding(
+        serviceName: 'Valid',
+        primaryDomain: 'valid.example',
+        category: 'Test',
+        confidence: 0.5,
+        evidence: const [],
+      ),
+    );
+
+    await expectLater(
+      database.customStatement(
+        'UPDATE account_findings SET confidence = 1.01 WHERE id = 1',
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    expect((await database.select(database.accountFindings).get()).single.confidence,
+        0.5);
+  });
+
+  test('database accepts confidence boundary values', () async {
+    await repository.add(
+      AccountFinding(
+        serviceName: 'Zero',
+        primaryDomain: 'zero.example',
+        category: 'Test',
+        confidence: 0,
+        evidence: const [],
+      ),
+    );
+    await repository.add(
+      AccountFinding(
+        serviceName: 'One',
+        primaryDomain: 'one.example',
+        category: 'Test',
+        confidence: 1,
+        evidence: const [],
+      ),
+    );
+
+    expect(
+      (await repository.getAll()).map((finding) => finding.confidence),
+      [0, 1],
+    );
   });
 
   test('persists status changes', () async {
