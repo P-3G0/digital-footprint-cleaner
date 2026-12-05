@@ -23,6 +23,24 @@ void main() {
     expect(database.schemaVersion, 2);
   });
 
+  test('getAll returns an immutable empty list when no findings exist', () async {
+    final findings = await repository.getAll();
+
+    expect(findings, isEmpty);
+    expect(
+      () => findings.add(
+        AccountFinding(
+          serviceName: 'Spotify',
+          primaryDomain: 'spotify.com',
+          category: 'Streaming',
+          confidence: 0.8,
+          evidence: const [],
+        ),
+      ),
+      throwsUnsupportedError,
+    );
+  });
+
   test('persists findings after closing and reopening the database', () async {
     final directory =
         await Directory.systemTemp.createTemp('digital-footprint-cleaner-');

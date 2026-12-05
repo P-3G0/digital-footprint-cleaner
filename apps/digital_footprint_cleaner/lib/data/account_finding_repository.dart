@@ -117,7 +117,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
         .get();
 
     if (rows.isEmpty) {
-      return [];
+      return const [];
     }
 
     // Load all evidence in one query instead of issuing one query per finding.
