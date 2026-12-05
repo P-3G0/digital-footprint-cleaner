@@ -265,7 +265,6 @@ class _AccountsPageState extends State<AccountsPage> {
   String _searchQuery = '';
   FindingStatus? _statusFilter;
   late final AccountFindingRepository _repository;
-  late final AccountFindingRepository _repository;
   List<AccountFinding> _findings = [];
   bool _isLoading = true;
   String? _loadError;
