@@ -74,34 +74,46 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
           ..orderBy([(row) => OrderingTerm.asc(row.id)]))
         .get();
 
-    final findings = <AccountFinding>[];
-    for (final row in rows) {
-      final evidenceRows = await (_database.select(
-        _database.accountEvidenceEntries,
-      )..where((evidence) => evidence.findingId.equals(row.id)))
-          .get();
-
-      findings.add(
-        AccountFinding(
-          serviceName: row.serviceName,
-          primaryDomain: row.primaryDomain,
-          category: row.category,
-          confidence: row.confidence,
-          status: row.status,
-          evidence: evidenceRows
-              .map(
-                (evidence) => AccountEvidence(
-                  type: evidence.type,
-                  description: evidence.description,
-                  observedAt: evidence.observedAt,
-                  observedValue: evidence.observedValue,
-                ),
-              )
-              .toList(growable: false),
-        ),
-      );
+    if (rows.isEmpty) {
+      return [];
     }
-    return findings;
+
+    // Load all evidence in one query instead of issuing one query per finding.
+    final evidenceRows = await (_database.select(_database.accountEvidenceEntries)
+          ..orderBy([
+            (row) => OrderingTerm.asc(row.findingId),
+            (row) => OrderingTerm.asc(row.id),
+          ]))
+        .get();
+
+    final evidenceByFindingId = <int, List<AccountEvidence>>{};
+    for (final evidence in evidenceRows) {
+      evidenceByFindingId
+          .putIfAbsent(evidence.findingId, () => [])
+          .add(
+            AccountEvidence(
+              type: evidence.type,
+              description: evidence.description,
+              observedAt: evidence.observedAt,
+              observedValue: evidence.observedValue,
+            ),
+          );
+    }
+
+    return rows
+        .map(
+          (row) => AccountFinding(
+            serviceName: row.serviceName,
+            primaryDomain: row.primaryDomain,
+            category: row.category,
+            confidence: row.confidence,
+            status: row.status,
+            evidence: List<AccountEvidence>.unmodifiable(
+              evidenceByFindingId[row.id] ?? const [],
+            ),
+          ),
+        )
+        .toList(growable: false);
   }
 
   /// Adds a finding and its evidence atomically.

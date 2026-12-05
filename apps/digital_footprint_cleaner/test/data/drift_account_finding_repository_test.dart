@@ -104,6 +104,53 @@ void main() {
     expect(loaded.single.evidence.last.type, EvidenceType.manual);
   });
 
+  test('loads evidence for multiple findings without mixing records', () async {
+    await repository.add(
+      AccountFinding(
+        serviceName: 'Spotify',
+        primaryDomain: 'spotify.com',
+        category: 'Streaming',
+        confidence: 0.8,
+        evidence: const [
+          AccountEvidence(
+            type: EvidenceType.senderDomain,
+            description: 'Spotify sender',
+            observedValue: 'spotify.com',
+          ),
+          AccountEvidence(
+            type: EvidenceType.manual,
+            description: 'Spotify manual evidence',
+          ),
+        ],
+      ),
+    );
+    await repository.add(
+      AccountFinding(
+        serviceName: 'Dropbox',
+        primaryDomain: 'dropbox.com',
+        category: 'Cloud storage',
+        confidence: 0.9,
+        evidence: const [
+          AccountEvidence(
+            type: EvidenceType.linkDomain,
+            description: 'Dropbox link',
+            observedValue: 'dropbox.com',
+          ),
+        ],
+      ),
+    );
+
+    final loaded = await repository.getAll();
+
+    expect(loaded.map((finding) => finding.serviceName),
+        ['Spotify', 'Dropbox']);
+    expect(loaded[0].evidence, hasLength(2));
+    expect(loaded[0].evidence[0].observedValue, 'spotify.com');
+    expect(loaded[0].evidence[1].description, 'Spotify manual evidence');
+    expect(loaded[1].evidence, hasLength(1));
+    expect(loaded[1].evidence.single.observedValue, 'dropbox.com');
+  });
+
   test('persists status changes', () async {
     await repository.add(
       AccountFinding(
@@ -129,7 +176,6 @@ void main() {
       throwsRangeError,
     );
   });
-
 
   test('rolls back a finding when evidence insertion fails', () async {
     await database.customStatement('''
@@ -173,7 +219,7 @@ void main() {
         evidence: const [
           AccountEvidence(
             type: EvidenceType.senderDomain,
-            description: 'Mittente corrispondente',
+            description: 'Dominio mittente',
           ),
         ],
       ),
