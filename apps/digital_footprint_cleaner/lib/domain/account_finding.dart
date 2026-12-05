@@ -31,9 +31,9 @@ class AccountFinding {
     required this.primaryDomain,
     required this.category,
     required this.confidence,
-    required this.evidence,
+    required List<AccountEvidence> evidence,
     this.status = FindingStatus.needsReview,
-  }) {
+  }) : evidence = List<AccountEvidence>.unmodifiable(evidence) {
     if (!confidence.isFinite || confidence < 0 || confidence > 1) {
       throw ArgumentError.value(
         confidence,

@@ -22,6 +22,59 @@ void main() {
       expect(finding.evidence.single.type, EvidenceType.senderDomain);
     });
 
+    test('defensively copies the supplied evidence list', () {
+      final suppliedEvidence = <AccountEvidence>[
+        const AccountEvidence(
+          type: EvidenceType.senderDomain,
+          description: 'Original evidence',
+        ),
+      ];
+
+      final finding = AccountFinding(
+        serviceName: 'Example Service',
+        primaryDomain: 'example.test',
+        category: 'Shopping',
+        confidence: 0.85,
+        evidence: suppliedEvidence,
+      );
+
+      suppliedEvidence.add(
+        const AccountEvidence(
+          type: EvidenceType.manual,
+          description: 'Added after construction',
+        ),
+      );
+
+      expect(finding.evidence, hasLength(1));
+      expect(finding.evidence.single.description, 'Original evidence');
+    });
+
+    test('exposes an immutable evidence list', () {
+      final finding = AccountFinding(
+        serviceName: 'Example Service',
+        primaryDomain: 'example.test',
+        category: 'Shopping',
+        confidence: 0.85,
+        evidence: const [
+          AccountEvidence(
+            type: EvidenceType.senderDomain,
+            description: 'Original evidence',
+          ),
+        ],
+      );
+
+      expect(
+        () => finding.evidence.add(
+          const AccountEvidence(
+            type: EvidenceType.manual,
+            description: 'Should not be appended',
+          ),
+        ),
+        throwsUnsupportedError,
+      );
+      expect(finding.evidence, hasLength(1));
+    });
+
     test('copyWith changes status without losing other data', () {
       final finding = AccountFinding(
         serviceName: 'Example Service',
