@@ -1,5 +1,8 @@
 import 'package:digital_footprint_cleaner/main.dart';
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
+import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
+import 'package:digital_footprint_cleaner/domain/account_finding.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show Key;
 import 'package:flutter/material.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
@@ -115,4 +118,43 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('reviews findings through the persistent Drift repository',
+      (WidgetTester tester) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DriftAccountFindingRepository(database);
+
+    await repository.add(
+      AccountFinding(
+        serviceName: 'Spotify',
+        primaryDomain: 'spotify.com',
+        category: 'Streaming',
+        confidence: 0.8,
+        evidence: const [
+          AccountEvidence(
+            type: EvidenceType.senderDomain,
+            description: 'Mittente corrispondente',
+            observedValue: 'spotify.com',
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
+    await tester.tap(find.text('Account').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Spotify'), findsOneWidget);
+    final confirmButton = find.text('Conferma');
+    await tester.ensureVisible(confirmButton);
+    await tester.tap(confirmButton);
+    await tester.pumpAndSettle();
+
+    final storedFindings = await repository.getAll();
+    expect(storedFindings, hasLength(1));
+    expect(storedFindings.single.status, FindingStatus.confirmed);
+    expect(storedFindings.single.evidence, hasLength(1));
+  });
+
 }
