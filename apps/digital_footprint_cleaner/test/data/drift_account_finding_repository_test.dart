@@ -226,6 +226,37 @@ void main() {
     );
   });
 
+  test('getAll returns immutable evidence collections', () async {
+    await repository.add(
+      AccountFinding(
+        serviceName: 'Spotify',
+        primaryDomain: 'spotify.com',
+        category: 'Streaming',
+        confidence: 0.8,
+        evidence: const [
+          AccountEvidence(
+            type: EvidenceType.senderDomain,
+            description: 'Sender evidence',
+            observedValue: 'spotify.com',
+          ),
+        ],
+      ),
+    );
+
+    final findings = await repository.getAll();
+
+    expect(
+      () => findings.single.evidence.add(
+        const AccountEvidence(
+          type: EvidenceType.manual,
+          description: 'Should not be appended',
+        ),
+      ),
+      throwsUnsupportedError,
+    );
+    expect(findings.single.evidence, hasLength(1));
+  });
+
   test('persists status changes', () async {
     await repository.add(
       AccountFinding(
