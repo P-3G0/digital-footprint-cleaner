@@ -45,6 +45,34 @@ jobs:
       - name: Build Web release
         run: flutter build web --release
 
+  build-android:
+    name: Build Flutter Android
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/digital_footprint_cleaner
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          cache: true
+
+      - name: Generate Android platform files
+        run: flutter create --platforms=android .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Drift code
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build Android release APK
+        run: flutter build apk --release
+
   build-windows:
     name: Build Flutter Windows
     runs-on: windows-latest
