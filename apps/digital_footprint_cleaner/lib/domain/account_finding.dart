@@ -16,11 +16,13 @@ class AccountEvidence {
     required this.type,
     required this.description,
     this.observedAt,
+    this.observedValue,
   });
 
   final EvidenceType type;
   final String description;
   final DateTime? observedAt;
+  final String? observedValue;
 }
 
 class AccountFinding {
