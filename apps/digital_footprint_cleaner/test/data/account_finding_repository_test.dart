@@ -33,6 +33,31 @@ void main() {
       );
     });
 
+    test('adds a finding through the repository contract', () async {
+      final repository = InMemoryAccountFindingRepository([]);
+
+      await repository.add(
+        AccountFinding(
+          serviceName: 'Spotify',
+          primaryDomain: 'spotify.com',
+          category: 'Streaming',
+          confidence: 0.8,
+          evidence: const [
+            AccountEvidence(
+              type: EvidenceType.senderDomain,
+              description: 'Sender domain matched',
+              observedValue: 'spotify.com',
+            ),
+          ],
+        ),
+      );
+
+      final findings = await repository.getAll();
+      expect(findings, hasLength(1));
+      expect(findings.single.serviceName, 'Spotify');
+      expect(findings.single.evidence.single.observedValue, 'spotify.com');
+    });
+
     test('updates the status of the selected finding', () async {
       final repository = InMemoryAccountFindingRepository([
         AccountFinding(

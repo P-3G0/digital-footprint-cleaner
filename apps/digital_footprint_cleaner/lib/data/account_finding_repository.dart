@@ -3,9 +3,11 @@ import 'package:drift/drift.dart';
 import '../domain/account_finding.dart';
 import 'app_database.dart' hide AccountFinding;
 
-/// Asynchronous local contract for reading and updating discovered accounts.
+/// Asynchronous local contract for storing and reviewing discovered accounts.
 abstract interface class AccountFindingRepository {
   Future<List<AccountFinding>> getAll();
+
+  Future<void> add(AccountFinding finding);
 
   Future<void> updateStatus(int index, FindingStatus status);
 }
@@ -20,6 +22,11 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
   @override
   Future<List<AccountFinding>> getAll() async =>
       List<AccountFinding>.unmodifiable(_findings);
+
+  @override
+  Future<void> add(AccountFinding finding) async {
+    _findings.add(finding);
+  }
 
   @override
   Future<void> updateStatus(int index, FindingStatus status) async {
@@ -117,6 +124,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
   }
 
   /// Adds a finding and its evidence atomically.
+  @override
   Future<void> add(AccountFinding finding) async {
     await _database.transaction(() async {
       final findingId = await _database.into(_database.accountFindings).insert(
