@@ -44,7 +44,19 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Spotify'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Dropbox'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Dropbox'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Spotify'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
 
     final confirmButton = find.text('Conferma').first;
     await tester.ensureVisible(confirmButton);
@@ -66,10 +78,22 @@ void main() {
 
     await tester.tap(find.text('Esclusi'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Dropbox'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Dropbox'), findsOneWidget);
     expect(find.text('Spotify'), findsNothing);
 
     await tester.tap(find.text('Da verificare').first);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Spotify'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Spotify'), findsOneWidget);
     expect(find.text('Dropbox'), findsNothing);
