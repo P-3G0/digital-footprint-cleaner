@@ -46,6 +46,19 @@ void main() {
     expect(results.single.evidence, hasLength(2));
   });
 
+  test('normalizes URL hosts with ports and query strings', () {
+    final results = classifier.classify(const [
+      AccountEvidence(
+        type: EvidenceType.linkDomain,
+        description: 'Link host with port and query',
+        observedValue: 'https://www.example.test:8443/account?source=email',
+      ),
+    ]);
+
+    expect(results, hasLength(1));
+    expect(results.single.primaryDomain, 'example.test');
+  });
+
   test('does not match lookalike or unrelated domains', () {
     final results = classifier.classify(const [
       AccountEvidence(
@@ -58,6 +71,31 @@ void main() {
         description: 'Unrelated domain',
         observedValue: 'other.test',
       ),
+    ]);
+
+    expect(results, isEmpty);
+  });
+
+  test('rejects malformed domain labels and ports', () {
+    final malformedDomains = [
+      '.example.test',
+      'example..test',
+      '-example.test',
+      'example-.test',
+      'example.test.',
+      'example.test:abc',
+      'example.test:70000',
+      'example.test:0',
+      'example.test@attacker.invalid',
+    ];
+
+    final results = classifier.classify([
+      for (final domain in malformedDomains)
+        AccountEvidence(
+          type: EvidenceType.senderDomain,
+          description: 'Malformed domain',
+          observedValue: domain,
+        ),
     ]);
 
     expect(results, isEmpty);

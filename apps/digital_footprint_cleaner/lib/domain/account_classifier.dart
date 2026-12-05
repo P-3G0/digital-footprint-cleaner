@@ -57,17 +57,45 @@ class AccountClassifier {
 
   String? _normalizeDomain(String? input) {
     if (input == null || input.trim().isEmpty) return null;
-    var value = input.trim().toLowerCase();
-    value = value.replaceFirst(RegExp(r'^https?://'), '');
-    value = value.split('/').first;
-    value = value.split(':').first;
-    if (value.startsWith('www.')) value = value.substring(4);
-    if (!RegExp(r'^[a-z0-9.-]+$').hasMatch(value) ||
-        value.startsWith('.') ||
-        value.endsWith('.') ||
-        value.contains('..')) {
+
+    final value = input.trim().toLowerCase();
+    String host;
+
+    if (value.startsWith('http://') || value.startsWith('https://')) {
+      final uri = Uri.tryParse(value);
+      if (uri == null ||
+          (uri.scheme != 'http' && uri.scheme != 'https') ||
+          uri.host.isEmpty) {
+        return null;
+      }
+      host = uri.host.toLowerCase();
+    } else {
+      host = value.split(RegExp(r'[/\?#]')).first;
+
+      // Bare domains may include a numeric TCP port, but malformed ports
+      // and colon-containing host strings are not treated as domains.
+      final colonIndex = host.lastIndexOf(':');
+      if (colonIndex >= 0) {
+        if (host.indexOf(':') != colonIndex) return null;
+        final port = int.tryParse(host.substring(colonIndex + 1));
+        if (port == null || port < 1 || port > 65535) return null;
+        host = host.substring(0, colonIndex);
+      }
+    }
+
+    if (host.startsWith('www.')) host = host.substring(4);
+    if (host.isEmpty || host.length > 253) return null;
+
+    final labels = host.split('.');
+    if (labels.length < 2 ||
+        labels.any((label) =>
+            label.isEmpty ||
+            label.length > 63 ||
+            !RegExp(r'^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$')
+                .hasMatch(label))) {
       return null;
     }
-    return value;
+
+    return host;
   }
 }
