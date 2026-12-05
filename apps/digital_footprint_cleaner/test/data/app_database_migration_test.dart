@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:digital_footprint_cleaner/data/app_database.dart';
 import 'package:drift/native.dart';
+import 'package:drift_dev/api/migrations_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -56,6 +57,8 @@ void main() {
     try {
       // Opening the database runs the v1 -> v2 migration.
       await database.customSelect('SELECT 1').get();
+      // Compare the migrated database with the schema produced by a fresh v2 install.
+      await database.validateDatabaseSchema();
 
       final findings = await database.select(database.accountFindings).get();
       final evidence =
