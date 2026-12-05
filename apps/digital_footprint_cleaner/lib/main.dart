@@ -265,20 +265,44 @@ class _AccountsPageState extends State<AccountsPage> {
   String _searchQuery = '';
   FindingStatus? _statusFilter;
   late final AccountFindingRepository _repository;
-  late List<AccountFinding> _findings;
+  late final AccountFindingRepository _repository;
+  List<AccountFinding> _findings = [];
+  bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
     super.initState();
     _repository = createDemoAccountFindingRepository();
-    _findings = _repository.getAll();
+    _loadFindings();
   }
 
-  void _updateStatus(int index, FindingStatus status) {
-    setState(() {
-      _repository.updateStatus(index, status);
-      _findings = _repository.getAll();
-    });
+  Future<void> _loadFindings() async {
+    try {
+      final findings = await _repository.getAll();
+      if (!mounted) return;
+      setState(() {
+        _findings = findings;
+        _isLoading = false;
+        _loadError = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Impossibile caricare i dati locali.';
+      });
+    }
+  }
+
+  Future<void> _updateStatus(int index, FindingStatus status) async {
+    try {
+      await _repository.updateStatus(index, status);
+      await _loadFindings();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadError = 'Impossibile aggiornare la decisione.');
+    }
   }
 
   @override
@@ -294,10 +318,21 @@ class _AccountsPageState extends State<AccountsPage> {
       return matchesStatus && matchesQuery;
     }).toList();
 
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
         Text('Servizi individuati', style: Theme.of(context).textTheme.headlineSmall),
+        if (_loadError != null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(_loadError!),
+            ),
+          ),
         const SizedBox(height: 6),
         const Text('Anteprima con dati dimostrativi: non proviene da Gmail.'),
         const SizedBox(height: 16),
