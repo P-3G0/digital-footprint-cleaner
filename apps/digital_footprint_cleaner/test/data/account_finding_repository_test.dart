@@ -18,7 +18,7 @@ void main() {
       final findings = repository.getAll();
 
       expect(findings, hasLength(1));
-      expect(findings.single.serviceName, 'Spotify');
+      expect(findings.first.serviceName, 'Spotify');
       expect(
         () => findings.add(
           AccountFinding(
@@ -46,7 +46,7 @@ void main() {
 
       repository.updateStatus(0, FindingStatus.confirmed);
 
-      expect(repository.getAll().single.status, FindingStatus.confirmed);
+      expect(repository.getAll().first.status, FindingStatus.confirmed);
     });
 
     test('rejects an invalid finding index', () {
