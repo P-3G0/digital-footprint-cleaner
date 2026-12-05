@@ -21,8 +21,46 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Scansione email'), findsOneWidget);
-    expect(find.text('La connessione Gmail e la scansione saranno aggiunte '
-        'dopo la verifica tecnica del flusso OAuth su ogni piattaforma.'),
-        findsOneWidget);
+    expect(
+      find.text(
+        'La connessione Gmail e la scansione saranno aggiunte dopo '
+        'la verifica tecnica del flusso OAuth su ogni piattaforma.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('allows reviewing and changing account finding decisions',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const DigitalFootprintCleanerApp());
+
+    await tester.tap(find.text('Account').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Servizi individuati'), findsOneWidget);
+    expect(
+      find.text('Anteprima con dati dimostrativi: non proviene da Gmail.'),
+      findsOneWidget,
+    );
+    expect(find.text('Spotify'), findsOneWidget);
+    expect(find.text('Dropbox'), findsOneWidget);
+
+    final confirmButton = find.text('Conferma').first;
+    await tester.ensureVisible(confirmButton);
+    await tester.tap(confirmButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Confermato'), findsOneWidget);
+
+    final undoButton = find.text('Annulla decisione').first;
+    await tester.ensureVisible(undoButton);
+    await tester.tap(undoButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Da verificare'), findsNWidgets(2));
+
+    final dismissButton = find.text('Escludi').last;
+    await tester.ensureVisible(dismissButton);
+    await tester.tap(dismissButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Escluso'), findsOneWidget);
   });
 }
