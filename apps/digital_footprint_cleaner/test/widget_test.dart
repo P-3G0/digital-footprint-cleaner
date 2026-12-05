@@ -76,6 +76,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Escluso'), findsOneWidget);
 
+    await tester.drag(
+      find.byType(Scrollable).first,
+      const Offset(0, 1200),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Esclusi'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -87,6 +92,11 @@ void main() {
     expect(find.text('Dropbox'), findsOneWidget);
     expect(find.text('Spotify'), findsNothing);
 
+    await tester.drag(
+      find.byType(Scrollable).first,
+      const Offset(0, 1200),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Da verificare').first);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
