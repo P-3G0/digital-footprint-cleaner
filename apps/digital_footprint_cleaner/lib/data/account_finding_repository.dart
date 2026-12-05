@@ -1,13 +1,65 @@
 import 'package:drift/drift.dart';
 
 import '../domain/account_finding.dart';
-import 'app_database.dart';
+import 'app_database.dart' hide AccountFinding;
 
 /// Asynchronous local contract for reading and updating discovered accounts.
 abstract interface class AccountFindingRepository {
   Future<List<AccountFinding>> getAll();
 
   Future<void> updateStatus(int index, FindingStatus status);
+}
+
+/// Lightweight repository retained for the demo UI and fast unit tests.
+class InMemoryAccountFindingRepository implements AccountFindingRepository {
+  InMemoryAccountFindingRepository(List<AccountFinding> initialFindings)
+      : _findings = List<AccountFinding>.of(initialFindings);
+
+  List<AccountFinding> _findings;
+
+  @override
+  Future<List<AccountFinding>> getAll() async =>
+      List<AccountFinding>.unmodifiable(_findings);
+
+  @override
+  Future<void> updateStatus(int index, FindingStatus status) async {
+    if (index < 0 || index >= _findings.length) {
+      throw RangeError.index(index, _findings, 'index');
+    }
+    _findings[index] = _findings[index].copyWith(status: status);
+  }
+}
+
+/// Explicitly labelled sample data; never sourced from Gmail.
+InMemoryAccountFindingRepository createDemoAccountFindingRepository() {
+  return InMemoryAccountFindingRepository([
+    AccountFinding(
+      serviceName: 'Spotify',
+      primaryDomain: 'spotify.com',
+      category: 'Entertainment',
+      confidence: 0.92,
+      evidence: const [
+        AccountEvidence(
+          type: EvidenceType.senderDomain,
+          description: 'Dominio mittente rilevato nei dati dimostrativi',
+          observedValue: 'spotify.com',
+        ),
+      ],
+    ),
+    AccountFinding(
+      serviceName: 'Dropbox',
+      primaryDomain: 'dropbox.com',
+      category: 'Cloud storage',
+      confidence: 0.86,
+      evidence: const [
+        AccountEvidence(
+          type: EvidenceType.linkDomain,
+          description: 'Dominio link rilevato nei dati dimostrativi',
+          observedValue: 'https://www.dropbox.com/account',
+        ),
+      ],
+    ),
+  ]);
 }
 
 /// SQLite-backed implementation. The UI remains independent of Drift.

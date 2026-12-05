@@ -1,4 +1,4 @@
-import 'package:digital_footprint_cleaner/data/app_database.dart';
+import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/domain/account_finding.dart';
 import 'package:drift/native.dart';
