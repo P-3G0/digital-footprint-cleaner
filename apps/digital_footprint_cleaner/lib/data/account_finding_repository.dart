@@ -1,6 +1,6 @@
-import 'account_classifier.dart';
-import 'account_finding.dart';
-import 'initial_service_catalog.dart';
+import '../domain/account_classifier.dart';
+import '../domain/account_finding.dart';
+import '../domain/initial_service_catalog.dart';
 
 /// Local contract for reading and updating discovered accounts.
 ///
