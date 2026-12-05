@@ -261,6 +261,24 @@ void main() {
     );
   });
 
+  test('rejects adding a finding that already has a persisted identity', () async {
+    await expectLater(
+      repository.add(
+        AccountFinding(
+          id: 7,
+          serviceName: 'Spotify',
+          primaryDomain: 'spotify.com',
+          category: 'Streaming',
+          confidence: 0.8,
+          evidence: const [],
+        ),
+      ),
+      throwsStateError,
+    );
+
+    expect(await repository.getAll(), isEmpty);
+  });
+
   test('persists status changes', () async {
     await repository.add(
       AccountFinding(

@@ -42,6 +42,9 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
 
   @override
   Future<void> add(AccountFinding finding) async {
+    if (finding.id != null) {
+      throw StateError('Cannot add a finding that already has a persisted identity.');
+    }
     _findings.add(_findingWithId(finding, _nextId++));
   }
 
@@ -157,6 +160,9 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
   /// Adds a finding and its evidence atomically.
   @override
   Future<void> add(AccountFinding finding) async {
+    if (finding.id != null) {
+      throw StateError('Cannot add a finding that already has a persisted identity.');
+    }
     await _database.transaction(() async {
       final findingId = await _database.into(_database.accountFindings).insert(
             AccountFindingsCompanion.insert(

@@ -58,6 +58,26 @@ void main() {
       expect(findings.single.evidence.single.observedValue, 'spotify.com');
     });
 
+    test('rejects adding a finding that already has a persisted identity', () async {
+      final repository = InMemoryAccountFindingRepository([]);
+
+      await expectLater(
+        repository.add(
+          AccountFinding(
+            id: 7,
+            serviceName: 'Spotify',
+            primaryDomain: 'spotify.com',
+            category: 'Streaming',
+            confidence: 0.8,
+            evidence: const [],
+          ),
+        ),
+        throwsStateError,
+      );
+
+      expect(await repository.getAll(), isEmpty);
+    });
+
     test('updates the status using the finding identity', () async {
       final repository = InMemoryAccountFindingRepository([
         AccountFinding(
