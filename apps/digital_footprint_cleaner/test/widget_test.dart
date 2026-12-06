@@ -187,7 +187,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Identità verificata'), findsOneWidget);
-    expect(find.text('owner@example.com'), findsOneWidget);
+    expect(find.text('owner@example.com'), findsNWidgets(2));
     expect(find.textContaining('L’accesso Gmail e la scansione richiederanno'),
         findsOneWidget);
 
