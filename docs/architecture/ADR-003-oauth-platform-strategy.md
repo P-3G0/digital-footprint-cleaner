@@ -131,3 +131,10 @@ Non committare file `google-services.json` contenenti configurazioni non destina
 
 **Stato:** direzione del POC definita; implementazione e verifica end-to-end non ancora eseguite. Nessuna piattaforma è ancora approvata per produzione.
 
+
+
+### Nota di sicurezza — validazione del token e confine local-first
+
+La guida Android ufficiale per Sign in with Google prescrive di non considerare attendibile l'ID token prima della verifica della sua autenticità e descrive la convalida sul server della relying party. Questo progetto ha scelto di non inviare token al backend per mantenere l'elaborazione locale. Si tratta quindi di una deviazione deliberata dal percorso raccomandato nella guida Android, non di una garanzia fornita da Credential Manager.
+
+Il bridge Android di questo POC si limita a restituire il token opaco in memoria. **Non lo considera verificato e non autorizza da solo il collegamento della casella.** Prima di abilitare il collegamento reale, un componente distinto deve dimostrare con test negativi la verifica locale della firma tramite JWKS Google e di issuer, audience, expiry, nonce, subject ed email verificata. Se la verifica locale non supera una revisione di sicurezza, il collegamento resta bloccato: non si deve indebolire il controllo né introdurre un invio del token al backend senza una decisione architetturale e di privacy esplicita.

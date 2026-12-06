@@ -64,6 +64,9 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android .
 
+      - name: Apply native Credential Manager POC bridge
+        run: python tool/prepare_android_credential_manager_poc.py
+
       - name: Install dependencies
         run: flutter pub get
 

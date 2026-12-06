@@ -1,0 +1,218 @@
+package __PACKAGE__
+
+import android.os.CancellationSignal
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.ClearCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executor
+
+/**
+ * Isolated Android POC bridge. It obtains an OIDC ID token only:
+ * no Gmail scopes, token persistence, logging, or backend requests.
+ */
+class MainActivity : FlutterActivity() {
+    private val credentialManager by lazy(LazyThreadSafetyMode.NONE) {
+        CredentialManager.create(this)
+    }
+
+    private val callbackExecutor: Executor = Executor { command ->
+        runOnUiThread(command)
+    }
+
+    private var activeCancellationSignal: CancellationSignal? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "authenticate" -> authenticate(call, result)
+                "clearCredentialState" -> clearCredentialState(result)
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun authenticate(
+        call: MethodChannel.MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val nonce = call.argument<String>("nonce")?.trim()
+        val serverClientId = call.argument<String>("serverClientId")?.trim()
+
+        if (nonce.isNullOrEmpty() || serverClientId.isNullOrEmpty()) {
+            result.error(
+                "invalid_arguments",
+                "A fresh nonce and server client ID are required.",
+                null,
+            )
+            return
+        }
+
+        if (activeCancellationSignal != null) {
+            result.error(
+                "already_in_progress",
+                "An identity request is already in progress.",
+                null,
+            )
+            return
+        }
+
+        val option = try {
+            GetGoogleIdOption.Builder()
+                // Show all available Google accounts; the app verifies the
+                // selected identity against the address entered by the user.
+                .setFilterByAuthorizedAccounts(false)
+                .setAutoSelectEnabled(false)
+                .setServerClientId(serverClientId)
+                // A new Dart-generated nonce is bound to this exact request.
+                .setNonce(nonce)
+                .build()
+        } catch (_: IllegalArgumentException) {
+            result.error(
+                "invalid_configuration",
+                "Google identity configuration is invalid.",
+                null,
+            )
+            return
+        }
+
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(option)
+            .build()
+        val cancellationSignal = CancellationSignal()
+        activeCancellationSignal = cancellationSignal
+
+        try {
+            credentialManager.getCredentialAsync(
+                this,
+                request,
+                cancellationSignal,
+                callbackExecutor,
+                object : androidx.credentials.CredentialManagerCallback<
+                    androidx.credentials.GetCredentialResponse,
+                    GetCredentialException
+                    > {
+                    override fun onResult(
+                        response: androidx.credentials.GetCredentialResponse,
+                    ) {
+                        activeCancellationSignal = null
+                        val credential = response.credential
+                        if (
+                            credential !is CustomCredential ||
+                            credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                        ) {
+                            result.error(
+                                "unexpected_credential",
+                                "Google did not return the expected identity credential.",
+                                null,
+                            )
+                            return
+                        }
+
+                        try {
+                            val token = GoogleIdTokenCredential
+                                .createFrom(credential.data)
+                                .idToken
+                            if (token.isBlank()) {
+                                result.error(
+                                    "missing_identity_token",
+                                    "Google returned an empty identity token.",
+                                    null,
+                                )
+                            } else {
+                                // The token is returned in memory to the Dart
+                                // verifier; it is never logged or persisted here.
+                                result.success(token)
+                            }
+                        } catch (_: GoogleIdTokenParsingException) {
+                            result.error(
+                                "invalid_identity_response",
+                                "Google returned an invalid identity response.",
+                                null,
+                            )
+                        }
+                    }
+
+                    override fun onError(exception: GetCredentialException) {
+                        activeCancellationSignal = null
+                        val code = when (exception) {
+                            is GetCredentialCancellationException -> "cancelled"
+                            is NoCredentialException -> "no_credential"
+                            else -> "credential_error"
+                        }
+                        result.error(
+                            code,
+                            "Google identity authentication could not be completed.",
+                            null,
+                        )
+                    }
+                },
+            )
+        } catch (_: GetCredentialException) {
+            activeCancellationSignal = null
+            result.error(
+                "credential_error",
+                "Google identity authentication could not be started.",
+                null,
+            )
+        }
+    }
+
+    private fun clearCredentialState(result: MethodChannel.Result) {
+        try {
+            credentialManager.clearCredentialStateAsync(
+                ClearCredentialStateRequest(),
+                null,
+                callbackExecutor,
+                object : androidx.credentials.CredentialManagerCallback<
+                    Void?,
+                    ClearCredentialException
+                    > {
+                    override fun onResult(resultValue: Void?) {
+                        result.success(null)
+                    }
+
+                    override fun onError(exception: ClearCredentialException) {
+                        result.error(
+                            "sign_out_error",
+                            "Google credential state could not be cleared.",
+                            null,
+                        )
+                    }
+                },
+            )
+        } catch (_: ClearCredentialException) {
+            result.error(
+                "sign_out_error",
+                "Google credential state could not be cleared.",
+                null,
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        activeCancellationSignal?.cancel()
+        activeCancellationSignal = null
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val CHANNEL_NAME =
+            "digital_footprint_cleaner/google_identity"
+    }
+}
