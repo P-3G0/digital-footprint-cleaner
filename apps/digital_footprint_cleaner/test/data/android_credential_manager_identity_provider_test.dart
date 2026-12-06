@@ -8,7 +8,7 @@ void main() {
   const channel = MethodChannel(
     'digital_footprint_cleaner/google_identity_test',
   );
-  const messenger =
+  final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   tearDown(() {

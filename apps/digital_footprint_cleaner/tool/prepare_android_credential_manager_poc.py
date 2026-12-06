@@ -6,9 +6,9 @@ import re
 import sys
 
 
-ROOT = Path(__file__).resolve().parent
-ANDROID = ROOT / "android"
-SOURCE = ROOT / "android_poc" / "MainActivity.kt.template"
+APP_ROOT = Path(__file__).resolve().parents[1]
+ANDROID = APP_ROOT / "android"
+SOURCE = APP_ROOT / "android_poc" / "MainActivity.kt.template"
 
 DEPENDENCIES = (
     "androidx.credentials:credentials:1.6.0",
@@ -55,16 +55,16 @@ def main() -> None:
     missing = [item for item in DEPENDENCIES if item not in gradle]
     if missing:
         if gradle_path.name.endswith(".kts"):
-            lines = "".join(f'    implementation("{item}")\\n' for item in missing)
+            lines = "".join(f'    implementation("{item}")\n' for item in missing)
         else:
-            lines = "".join(f"    implementation '{item}'\\n" for item in missing)
+            lines = "".join(f"    implementation '{item}'\n" for item in missing)
 
-        dependency_block = re.search(r"(?m)^dependencies\\s*\\{", gradle)
+        dependency_block = re.search(r"(?m)^dependencies\s*\{", gradle)
         if dependency_block:
             insertion = dependency_block.end()
-            gradle = gradle[:insertion] + "\\n" + lines + gradle[insertion:]
+            gradle = gradle[:insertion] + "\n" + lines + gradle[insertion:]
         else:
-            gradle = gradle.rstrip() + "\\n\\ndependencies {\\n" + lines + "}\\n"
+            gradle = gradle.rstrip() + "\n\ndependencies {\n" + lines + "}\n"
 
         gradle_path.write_text(gradle, encoding="utf-8")
 
