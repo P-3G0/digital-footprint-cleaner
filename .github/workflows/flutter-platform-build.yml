@@ -77,7 +77,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: digital-footprint-cleaner-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: apps/digital_footprint_cleaner/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 7
 
