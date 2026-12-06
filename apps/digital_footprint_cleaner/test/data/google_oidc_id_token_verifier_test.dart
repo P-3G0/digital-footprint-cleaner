@@ -31,7 +31,8 @@ void main() {
 
     test('rejects a token with an invalid signature', () async {
       final parts = _signToken(_validClaims()).split('.');
-      final alteredSignature = parts[2].startsWith('A') ? 'B' : 'A';
+      final alteredSignature =
+          (parts[2].startsWith('A') ? 'B' : 'A') + parts[2].substring(1);
       final altered = parts[0] + '.' + parts[1] + '.' + alteredSignature;
 
       await _expectFailure(
