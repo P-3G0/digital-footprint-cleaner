@@ -227,9 +227,10 @@ class GoogleOidcIdTokenVerifier implements GoogleIdTokenVerifier {
         keyStore.addKey(JsonWebKey.fromJson(key));
       }
 
-      final jwt = JsonWebToken.unverified(idToken);
+      late final JsonWebToken jwt;
       var signatureValid = false;
       try {
+        jwt = JsonWebToken.unverified(idToken);
         signatureValid = await jwt.verify(keyStore);
       } catch (_) {
         throw const GoogleIdTokenVerificationException(
