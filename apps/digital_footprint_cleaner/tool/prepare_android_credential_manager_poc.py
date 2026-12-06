@@ -22,6 +22,37 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
+
+def ensure_internet_permission(manifest_path: Path) -> None:
+    """Allow release builds to fetch Google's OIDC discovery document and JWKS."""
+    if not manifest_path.is_file():
+        fail(f"missing Android main manifest: {manifest_path}")
+
+    manifest = manifest_path.read_text(encoding="utf-8")
+    permission = "android.permission.INTERNET"
+    existing = re.search(
+        r'<uses-permission\\b[^>]*android:name\\s*=\\s*["\\']'
+        + re.escape(permission)
+        + r'["\\'][^>]*/?>',
+        manifest,
+    )
+    if existing:
+        return
+
+    application = re.search(r'(?m)^\\s*<application\\b', manifest)
+    if application is None:
+        fail("Android main manifest has no application element")
+
+    indent = re.match(r'\\s*', application.group(0)).group(0)
+    permission_line = (
+        f'{indent}<uses-permission android:name="{permission}" />\\n'
+    )
+    manifest_path.write_text(
+        manifest[:application.start()] + permission_line + manifest[application.start():],
+        encoding="utf-8",
+    )
+
+
 def main() -> None:
     if not SOURCE.is_file():
         fail(f"missing Kotlin template: {SOURCE}")
@@ -35,6 +66,8 @@ def main() -> None:
     package_match = re.search(r"(?m)^package\s+([A-Za-z0-9_.]+)\s*$", generated)
     if package_match is None:
         fail("could not determine the generated Android application package")
+
+    ensure_internet_permission(ANDROID / "app" / "src" / "main" / "AndroidManifest.xml")
 
     package_name = package_match.group(1)
     template = SOURCE.read_text(encoding="utf-8")
