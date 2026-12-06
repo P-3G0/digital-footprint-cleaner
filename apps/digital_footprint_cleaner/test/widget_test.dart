@@ -6,6 +6,7 @@ import 'package:digital_footprint_cleaner/domain/mailbox_identity.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show Key;
 import 'package:flutter/material.dart' show MaterialApp, Scaffold, Scrollable;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -197,4 +198,28 @@ void main() {
     expect(find.text('Identità verificata'), findsNothing);
   });
 
+
+  testWidgets('shows a safe diagnostic code for Google platform failures',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ScanPage(
+          onVerify: (_) async => throw PlatformException(
+            code: 'no_credential',
+            message: 'Sensitive provider details must not be shown',
+          ),
+        ),
+      ),
+    ));
+
+    await tester.enterText(
+      find.byKey(const Key('google-mailbox-email-field')),
+      'owner@example.com',
+    );
+    await tester.tap(find.byKey(const Key('google-identity-verify-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('codice: no_credential'), findsOneWidget);
+    expect(find.textContaining('Sensitive provider details'), findsNothing);
+  });
 }

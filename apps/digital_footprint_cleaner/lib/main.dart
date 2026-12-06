@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import 'data/account_finding_repository.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
 import 'domain/mailbox_identity.dart';
 import 'data/google_identity_runtime.dart';
+import 'data/google_oidc_id_token_verifier.dart';
+import 'domain/google_mailbox_linker.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -567,10 +570,45 @@ class _ScanPageState extends State<ScanPage> {
         };
         _isError = true;
       });
+    } on MailboxAuthenticationException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _message = switch (error.failure) {
+          MailboxAuthenticationFailure.cancelled =>
+            'Accesso Google annullato. Nessun dato della casella è stato acquisito.',
+          MailboxAuthenticationFailure.missingIdentityToken =>
+            'Google non ha restituito il token di identità. Riprova.',
+          MailboxAuthenticationFailure.identityEmailMismatch =>
+            'L’indirizzo restituito da Google non corrisponde a quello inserito.',
+        };
+        _isError = true;
+      });
+    } on GoogleIdTokenVerificationException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _message = 'Google ha risposto, ma la verifica del token non è riuscita '
+            '(controllo: ${error.failure.name}). Nessun dato della casella è stato acquisito.';
+        _isError = true;
+      });
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      const safeCodes = <String>{
+        'cancelled', 'no_credential', 'credential_error',
+        'invalid_arguments', 'invalid_configuration', 'already_in_progress',
+        'unexpected_credential', 'missing_identity_token',
+        'invalid_identity_response',
+      };
+      final code = safeCodes.contains(error.code) ? error.code : 'platform_error';
+      setState(() {
+        _message = 'Problema durante l’accesso Google (codice: $code). '
+            'Nessun dato della casella è stato acquisito.';
+        _isError = true;
+      });
     } on Exception catch (_) {
       if (!mounted) return;
       setState(() {
-        _message = 'Verifica non riuscita. Riprova; nessun dato della casella è stato acquisito.';
+        _message = 'Verifica non riuscita per un errore imprevisto. '
+            'Nessun dato della casella è stato acquisito.';
         _isError = true;
       });
     } finally {
