@@ -85,14 +85,15 @@ Il browser introduce limiti diversi rispetto alle app native: storage, gestione 
 - Firma delle build e processo di aggiornamento verificato.
 
 ## 10. Sicurezza dell'identità e collegamento email
-
 La procedura dettagliata è definita in [ADR-002 — Verifica proprietà casella email](ADR-002-email-ownership-verification.md). In sintesi: mai raccogliere password del provider; verificare l'identità tramite OAuth/OIDC e il claim email verificato; separare gli scope di identità da quelli Gmail; mantenere token e dati della casella sul dispositivo; consentire disconnessione e revoca.
+
+La selezione e i vincoli degli adapter OAuth per piattaforma sono definiti in [ADR-003 — Strategia di integrazione OAuth/OIDC multipiattaforma](ADR-003-oauth-platform-strategy.md). Nessun SDK è considerato approvato per la produzione prima del proof of concept richiesto da tale decisione.
 
 ## 11. Decisioni ancora aperte
 - Supporto iniziale a Gmail soltanto o anche Microsoft Outlook.
 - Se la scansione Web sarà inclusa nel primo rilascio o successiva.
 - Strategia di account: uso locale senza registrazione e account opzionale per Premium.
-- Framework database locale e librerie OAuth per ogni target.
+- Scelta e validazione degli SDK OAuth/OIDC per Android, iOS, macOS, Windows e Web.
 - Modello di telemetria e diagnostica opt-in.
 
 ## 12. Migrazione dalla v3
