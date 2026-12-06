@@ -94,6 +94,22 @@ void main() {
       );
     });
 
+
+    test('reports key retrieval failures separately from malformed tokens', () async {
+      final failingVerifier = GoogleOidcIdTokenVerifier(
+        clientId: 'web-client-id.apps.googleusercontent.com',
+        jwksSource: _FailingJwksSource(),
+        clock: () => DateTime.utc(2026, 12, 6, 12),
+      );
+
+      await _expectFailure(
+        failingVerifier,
+        _signToken(_validClaims()),
+        'fresh-nonce',
+        GoogleIdTokenVerificationFailure.keyRetrievalFailed,
+      );
+    });
+
     test('refreshes keys once when the key ID is not in the cache', () async {
       jwks.keys = <Map<String, Object?>>[];
       jwks.refreshedKeys = <Map<String, Object?>>[_publicJwk];
@@ -192,3 +208,10 @@ const _privateJwk = <String, Object?>{
   'dq': 'rIaxq-IKw70uLqNcYgm48qpQodb3VBvzGnz-LVscJSyCJqpPIGt-467L9O1fGXdObyrkZedGV9NZTVoHZffcAoBDiiaSi5XkK-NgnPhJ_U7Qcv41T3PbUEx2bLOAWxMrb7omxKIfAlXLsd9VWj0zApfqU3WdeJuShPQf2uOJjwE',
   'qi': 'tQy25S-pZKN8vCsjXehtpIo68rlmf5L6jN_IwpRMukE49oV430jbuTcMsM7bu_Oes6pACfNxqwsh0_ujn1iU3rv55UtCslZlzgefSIYX-Xpyj2XFJWc9huU61hHwBwVNHn7w49qYlEgoK1jASNBQ7A1XwnFGSAxB1FCGi_3bPrE',
 };
+
+class _FailingJwksSource implements GoogleJwksSource {
+  @override
+  Future<List<Map<String, Object?>>> loadKeys({bool forceRefresh = false}) {
+    throw StateError('simulated key endpoint failure');
+  }
+}

@@ -8,6 +8,7 @@ import '../domain/mailbox_identity.dart';
 
 enum GoogleIdTokenVerificationFailure {
   malformedToken,
+  keyRetrievalFailed,
   unsupportedAlgorithm,
   missingKeyId,
   unknownSigningKey,
@@ -196,7 +197,14 @@ class GoogleOidcIdTokenVerifier implements GoogleIdTokenVerifier {
     }
 
     try {
-      final jws = JsonWebSignature.fromCompactSerialization(idToken);
+      late final JsonWebSignature jws;
+      try {
+        jws = JsonWebSignature.fromCompactSerialization(idToken);
+      } catch (_) {
+        throw const GoogleIdTokenVerificationException(
+          GoogleIdTokenVerificationFailure.malformedToken,
+        );
+      }
       final header = jws.commonProtectedHeader.toJson();
       if (header['alg'] != 'RS256') {
         throw const GoogleIdTokenVerificationException(
@@ -210,10 +218,23 @@ class GoogleOidcIdTokenVerifier implements GoogleIdTokenVerifier {
         );
       }
 
-      var keys = await _jwksSource.loadKeys();
+      late List<Map<String, Object?>> keys;
+      try {
+        keys = await _jwksSource.loadKeys();
+      } catch (_) {
+        throw const GoogleIdTokenVerificationException(
+          GoogleIdTokenVerificationFailure.keyRetrievalFailed,
+        );
+      }
       var matchingKeys = _matchingPublicKeys(keys, kid);
       if (matchingKeys.isEmpty) {
-        keys = await _jwksSource.loadKeys(forceRefresh: true);
+        try {
+          keys = await _jwksSource.loadKeys(forceRefresh: true);
+        } catch (_) {
+          throw const GoogleIdTokenVerificationException(
+            GoogleIdTokenVerificationFailure.keyRetrievalFailed,
+          );
+        }
         matchingKeys = _matchingPublicKeys(keys, kid);
       }
       if (matchingKeys.isEmpty) {
