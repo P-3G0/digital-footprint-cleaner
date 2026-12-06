@@ -25,12 +25,13 @@ class GoogleIdentityRuntime {
 
   static GoogleMailboxLinker? createForCurrentPlatform({
     bool isWeb = kIsWeb,
-    TargetPlatform platform = defaultTargetPlatform,
+    TargetPlatform? platform,
     String webClientId = googleWebServerClientId,
     GoogleJwksSource? jwksSource,
     MethodChannel? channel,
   }) {
-    if (isWeb || platform != TargetPlatform.android) {
+    final currentPlatform = platform ?? defaultTargetPlatform;
+    if (isWeb || currentPlatform != TargetPlatform.android) {
       return null;
     }
 
