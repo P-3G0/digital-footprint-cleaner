@@ -10,6 +10,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import io.flutter.embedding.android.FlutterActivity
@@ -150,6 +151,84 @@ class MainActivity : FlutterActivity() {
                     }
 
                     override fun onError(exception: GetCredentialException) {
+                        if (exception is NoCredentialException) {
+                            // The standard Credential Manager sheet can have no
+                            // selectable credential even when the user wants to
+                            // sign in. Retry with Google's explicit button flow,
+                            // which can add or re-authenticate an account.
+                            requestGoogleSignInFallback(
+                                serverClientId,
+                                nonce,
+                                cancellationSignal,
+                                result,
+                            )
+                            return
+                        }
+                        activeCancellationSignal = null
+                        val code = when (exception) {
+                            is GetCredentialCancellationException -> "cancelled"
+                            else -> "credential_error"
+                        }
+                        result.error(
+                            code,
+                            "Google identity authentication could not be completed.",
+                            null,
+                        )
+                    }
+                },
+            )
+        } catch (_: GetCredentialException) {
+            activeCancellationSignal = null
+            result.error(
+                "credential_error",
+                "Google identity authentication could not be started.",
+                null,
+            )
+        }
+    }
+
+    private fun requestGoogleSignInFallback(
+        serverClientId: String,
+        nonce: String,
+        cancellationSignal: CancellationSignal,
+        result: MethodChannel.Result,
+    ) {
+        val option = try {
+            GetSignInWithGoogleOption.Builder(serverClientId)
+                .setNonce(nonce)
+                .build()
+        } catch (_: IllegalArgumentException) {
+            activeCancellationSignal = null
+            result.error(
+                "invalid_configuration",
+                "Google identity configuration is invalid.",
+                null,
+            )
+            return
+        }
+
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(option)
+            .build()
+
+        try {
+            credentialManager.getCredentialAsync(
+                this,
+                request,
+                cancellationSignal,
+                callbackExecutor,
+                object : androidx.credentials.CredentialManagerCallback<
+                    androidx.credentials.GetCredentialResponse,
+                    GetCredentialException
+                    > {
+                    override fun onResult(
+                        response: androidx.credentials.GetCredentialResponse,
+                    ) {
+                        activeCancellationSignal = null
+                        handleCredentialResponse(response, result)
+                    }
+
+                    override fun onError(exception: GetCredentialException) {
                         activeCancellationSignal = null
                         val code = when (exception) {
                             is GetCredentialCancellationException -> "cancelled"
@@ -169,6 +248,44 @@ class MainActivity : FlutterActivity() {
             result.error(
                 "credential_error",
                 "Google identity authentication could not be started.",
+                null,
+            )
+        }
+    }
+
+    private fun handleCredentialResponse(
+        response: androidx.credentials.GetCredentialResponse,
+        result: MethodChannel.Result,
+    ) {
+        val credential = response.credential
+        if (
+            credential !is CustomCredential ||
+            credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+        ) {
+            result.error(
+                "unexpected_credential",
+                "Google did not return the expected identity credential.",
+                null,
+            )
+            return
+        }
+
+        try {
+            val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+            if (token.isBlank()) {
+                result.error(
+                    "missing_identity_token",
+                    "Google returned an empty identity token.",
+                    null,
+                )
+            } else {
+                // The token is returned in memory to the Dart verifier only.
+                result.success(token)
+            }
+        } catch (_: GoogleIdTokenParsingException) {
+            result.error(
+                "invalid_identity_response",
+                "Google returned an invalid identity response.",
                 null,
             )
         }
