@@ -67,3 +67,27 @@ Prima di una prova end-to-end servono client OAuth distinti e correttamente regi
 ## Conseguenze
 
 La strategia mantiene il core testabile e non vincola il dominio a un singolo SDK. L'integrazione OAuth reale non è ancora implementata e nessun account può essere collegato o scansionato. La selezione degli adapter resta subordinata ai proof of concept e alla configurazione dei client OAuth.
+
+## Shortlist dei pacchetti da sottoporre a POC (nessuna approvazione)
+
+La ricognizione del 6 dicembre 2026 individua questi candidati, da valutare senza considerarli già idonei alla produzione:
+
+| Pacchetto | Possibile ruolo | Verifiche e limiti prima dell'adozione |
+|---|---|---|
+| `oidc` | Relying Party OIDC Flutter multipiattaforma; dichiara profili di conformità e flussi Authorization Code | Dimostrare nonce personalizzato e monouso, audience per piattaforma, nessuna persistenza automatica non controllata, nessuno scope Gmail durante il login e comportamento reale su tutte le piattaforme |
+| `openidconnect` | Client OIDC multipiattaforma con Authorization Code + PKCE e superfici di autenticazione specifiche per piattaforma | Richiede Flutter >= 3.47 e Dart >= 3.13; verificare compatibilità con toolchain CI, nonce per tentativo, callback, storage Web e controllo completo dei token |
+| `jose` | Primitiva crittografica per JWS/JWK/JWT, inclusa verifica RS256 | Non è un client OAuth; testare selezione chiavi tramite `kid`, allowlist esplicita RS256, gestione rotazione JWKS e vettori di firma validi/non validi. La verifica dei claim OIDC resta responsabilità dell'applicazione |
+
+La presenza di una funzionalità dichiarata, il supporto di piattaforma su pub.dev o la conformità dichiarata dal progetto non sostituiscono i test del nostro flusso. In particolare, non si autorizza un pacchetto a conservare o rinnovare token automaticamente se ciò impedisce di applicare la politica local-first e il ciclo di vita delle credenziali definito dal progetto.
+
+### Sequenza di valutazione
+
+1. Verificare per prima la possibilità di fornire un nonce casuale distinto per ogni tentativo e di controllarne il claim nel token restituito.
+2. Verificare che il login richieda soltanto `openid email` e non autorizzi Gmail.
+3. Verificare firma RS256, `kid`, issuer, audience, expiry, nonce, subject ed email verificata con test negativi.
+4. Verificare redirect, PKCE/state, cancellazione e ripresa dell'app su Android fisico; quindi ripetere il POC per le altre piattaforme.
+5. Confrontare la gestione di token e secure storage con `GmailCredentialStore`; nessuna persistenza automatica viene accettata senza revisione.
+6. Approvare un adapter soltanto dopo esito documentato del POC. In caso contrario mantenere adapter specifico o escludere temporaneamente la piattaforma.
+
+**Decisione corrente:** nessun pacchetto della shortlist è selezionato. Il prossimo incremento implementativo deve essere un POC isolato e reversibile, non l'integrazione OAuth nell'app di produzione.
+
