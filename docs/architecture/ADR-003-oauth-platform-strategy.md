@@ -91,3 +91,43 @@ La presenza di una funzionalità dichiarata, il supporto di piattaforma su pub.d
 
 **Decisione corrente:** nessun pacchetto della shortlist è selezionato. Il prossimo incremento implementativo deve essere un POC isolato e reversibile, non l'integrazione OAuth nell'app di produzione.
 
+## POC 1 — Android: Credential Manager nativo
+
+La verifica delle linee guida Google per Android aggiorna la shortlist iniziale:
+
+- Google raccomanda Credential Manager per le normali app Android.
+- L'API nativa `GetGoogleIdOption.Builder().setNonce(...)` permette di fornire un nonce per ogni singola richiesta.
+- La guida Google mostra l'uso del Web OAuth client ID come `serverClientId` per ottenere l'ID token, mentre la registrazione Android deve includere package name e certificato di firma.
+- Il wrapper Flutter `google_sign_in` 7.x non espone il nonce sulla singola chiamata di autenticazione: lo accetta durante `initialize()`, che deve essere eseguito una sola volta. Perciò non soddisfa da solo il requisito di nonce fresco per tentativo.
+
+### Direzione tecnica da verificare
+
+Il POC Android confronterà:
+
+1. **Credential Manager nativo Kotlin**, integrato con un adapter Flutter tramite platform channel e mantenuto dietro `GoogleIdentityProvider`. Il nonce verrà passato a `GetGoogleIdOption` per ogni richiesta. Non verranno richiesti scope Gmail.
+2. **flutter_appauth**, come confronto tecnico per Authorization Code + PKCE e nonce per richiesta. Il plugin apre un user-agent esterno e supporta Android/iOS/macOS, ma non è l'implementazione Android raccomandata da Google per Sign in with Google.
+
+Non introdurre `google_sign_in` come scorciatoia per il POC: il suo adapter Android usa Credential Manager, ma la superficie Dart attuale non permette di cambiare il nonce per ogni tentativo.
+
+### Criteri di accettazione del POC Android
+
+- Ogni chiamata genera e passa un nonce nuovo; nessun nonce statico o riutilizzato.
+- Il token restituito contiene il nonce atteso e viene rifiutato se il claim manca o non coincide.
+- Il client verifica localmente firma, `kid`, issuer, audience, scadenza, nonce, `sub`, `email` ed `email_verified`; il token non viene inviato al backend.
+- Richiesta limitata agli attributi di identità necessari; nessuno scope Gmail o accesso ai messaggi.
+- Gestione distinta di annullamento, nessuna credenziale disponibile, errore di configurazione e errore di rete.
+- Nessun token o claim sensibile nei log.
+- Test CI di compilazione e test del bridge; successivamente test manuale su dispositivo Android fisico con OAuth client di sviluppo configurato.
+- Verifica che il ciclo di vita del token resti sotto il controllo di `GmailCredentialStore` e che non avvenga persistenza implicita non documentata.
+
+### Dipendenze esterne e blocchi
+
+Il test end-to-end con Google non può iniziare finché non sono configurati in Google Cloud:
+- progetto OAuth di sviluppo e schermata consenso;
+- OAuth client Android con application ID e fingerprint SHA-1/SHA-256 della firma effettiva;
+- OAuth client Web usato come `serverClientId` per la richiesta dell'ID token.
+
+Non committare file `google-services.json` contenenti configurazioni non destinate al repository, segreti o credenziali private. I client ID sono identificativi pubblici, ma vanno comunque forniti tramite configurazione di ambiente/build appropriata.
+
+**Stato:** direzione del POC definita; implementazione e verifica end-to-end non ancora eseguite. Nessuna piattaforma è ancora approvata per produzione.
+
