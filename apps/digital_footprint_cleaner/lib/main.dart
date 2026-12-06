@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'data/account_finding_repository.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
+import 'domain/mailbox_identity.dart';
+import 'data/google_identity_runtime.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,6 +55,7 @@ class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
 
   late final List<Widget> _pages;
+  late final googleIdentityLinker = GoogleIdentityRuntime.createForCurrentPlatform();
 
   @override
   void initState() {
@@ -60,7 +63,14 @@ class _HomeShellState extends State<HomeShell> {
     _pages = [
       const DashboardPage(),
       AccountsPage(repository: widget.repository),
-      const ScanPage(),
+      ScanPage(
+        onVerify: googleIdentityLinker == null
+            ? null
+            : (email) => googleIdentityLinker!.link(requestedEmail: email),
+        onDisconnect: googleIdentityLinker == null
+            ? null
+            : () => googleIdentityLinker!.disconnect(),
+      ),
       const PrivacyPage(),
     ];
   }
@@ -488,17 +498,221 @@ class _AccountFindingCard extends StatelessWidget {
   }
 }
 
-class ScanPage extends StatelessWidget {
-  const ScanPage({super.key});
+class ScanPage extends StatefulWidget {
+  const ScanPage({
+    this.onVerify,
+    this.onDisconnect,
+    super.key,
+  });
+
+  /// Identity-only OIDC verification. This does not grant Gmail API access.
+  final Future<VerifiedMailboxIdentity> Function(String email)? onVerify;
+  final Future<void> Function()? onDisconnect;
 
   @override
-  Widget build(BuildContext context) => const PlaceholderPage(
-        icon: Icons.manage_search,
-        title: 'Scansione email',
-        description:
-            'La connessione Gmail e la scansione saranno aggiunte dopo '
-            'la verifica tecnica del flusso OAuth su ogni piattaforma.',
-      );
+  State<ScanPage> createState() => _ScanPageState();
+}
+
+class _ScanPageState extends State<ScanPage> {
+  final _emailController = TextEditingController();
+  VerifiedMailboxIdentity? _identity;
+  bool _isBusy = false;
+  String? _message;
+  bool _isError = false;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verifyIdentity() async {
+    final verify = widget.onVerify;
+    if (verify == null || _isBusy) return;
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      setState(() {
+        _message = 'Inserisci prima l’indirizzo Gmail da verificare.';
+        _isError = true;
+      });
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+      _message = 'Attendi la verifica tramite Google…';
+      _isError = false;
+      _identity = null;
+    });
+
+    try {
+      final identity = await verify(email);
+      if (!mounted) return;
+      setState(() {
+        _identity = identity;
+        _message = 'Identità Google verificata. La casella Gmail non è ancora autorizzata alla lettura.';
+        _isError = false;
+      });
+    } on MailboxOwnershipException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _message = switch (error.failure) {
+          MailboxOwnershipFailure.missingRequestedEmail =>
+            'Inserisci un indirizzo email valido.',
+          MailboxOwnershipFailure.emailMismatch =>
+            'L’account Google selezionato non corrisponde all’indirizzo inserito.',
+          MailboxOwnershipFailure.providerEmailNotVerified =>
+            'Google non ha confermato che questo indirizzo email è verificato.',
+          _ => 'Non è stato possibile verificare la titolarità dell’indirizzo.',
+        };
+        _isError = true;
+      });
+    } on Exception catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _message = 'Verifica non riuscita. Riprova; nessun dato della casella è stato acquisito.';
+        _isError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _disconnect() async {
+    final disconnect = widget.onDisconnect;
+    if (disconnect == null || _isBusy) return;
+    setState(() {
+      _isBusy = true;
+      _message = null;
+    });
+    try {
+      await disconnect();
+      if (!mounted) return;
+      setState(() {
+        _identity = null;
+        _message = 'Sessione delle credenziali Google chiusa.';
+        _isError = false;
+      });
+    } on Exception catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _message = 'Non è stato possibile chiudere la sessione Google.';
+        _isError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final available = widget.onVerify != null;
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Text('Verifica identità Google',
+            style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 8),
+        const Text(
+          'Per prima cosa verifichiamo che tu abbia accesso all’indirizzo indicato. '
+          'Questa fase usa esclusivamente l’accesso OIDC di Google: non legge email '
+          'e non avvia scansioni.',
+        ),
+        const SizedBox(height: 20),
+        TextField(
+          key: const Key('google-mailbox-email-field'),
+          controller: _emailController,
+          enabled: !_isBusy && _identity == null && available,
+          keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
+          decoration: const InputDecoration(
+            labelText: 'Indirizzo Gmail da verificare',
+            hintText: 'nome@gmail.com',
+            prefixIcon: Icon(Icons.email_outlined),
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          key: const Key('google-identity-verify-button'),
+          onPressed: !available || _isBusy || _identity != null
+              ? null
+              : _verifyIdentity,
+          icon: _isBusy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.verified_user_outlined),
+          label: Text(_isBusy ? 'Verifica in corso…' : 'Verifica con Google'),
+        ),
+        if (!available) ...[
+          const SizedBox(height: 12),
+          const Text(
+            'La verifica Google è disponibile al momento soltanto nella build Android configurata. '
+            'Nessuna autenticazione è stata avviata.',
+          ),
+        ],
+        if (_message != null) ...[
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    _isError ? Icons.error_outline : Icons.info_outline,
+                    color: _isError
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(_message!)),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (_identity != null) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.verified, color: Colors.green),
+                      SizedBox(width: 8),
+                      Text('Identità verificata'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(_identity!.email,
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Questo conferma soltanto l’identità Google. '
+                    'L’accesso Gmail e la scansione richiederanno un’autorizzazione separata.',
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const Key('google-identity-disconnect-button'),
+                    onPressed: _isBusy ? null : _disconnect,
+                    icon: const Icon(Icons.logout),
+                    label: const Text('Disconnetti Google'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class PrivacyPage extends StatelessWidget {

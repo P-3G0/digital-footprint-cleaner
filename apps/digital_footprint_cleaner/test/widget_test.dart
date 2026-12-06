@@ -2,9 +2,10 @@ import 'package:digital_footprint_cleaner/main.dart';
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
 import 'package:digital_footprint_cleaner/domain/account_finding.dart';
+import 'package:digital_footprint_cleaner/domain/mailbox_identity.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show Key;
-import 'package:flutter/material.dart' show Scrollable;
+import 'package:flutter/material.dart' show MaterialApp, Scaffold, Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -25,14 +26,9 @@ void main() {
     await tester.tap(find.text('Scansione'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Scansione email'), findsOneWidget);
-    expect(
-      find.text(
-        'La connessione Gmail e la scansione saranno aggiunte dopo '
-        'la verifica tecnica del flusso OAuth su ogni piattaforma.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Verifica identità Google'), findsOneWidget);
+    expect(find.byKey(const Key('google-mailbox-email-field')), findsOneWidget);
+    expect(find.byKey(const Key('google-identity-verify-button')), findsOneWidget);
   });
 
   testWidgets('allows reviewing and changing account finding decisions',
@@ -155,6 +151,50 @@ void main() {
     expect(storedFindings, hasLength(1));
     expect(storedFindings.single.status, FindingStatus.confirmed);
     expect(storedFindings.single.evidence, hasLength(1));
+  });
+
+
+  testWidgets('shows verified Google identity without granting Gmail access',
+      (WidgetTester tester) async {
+    final identity = VerifiedMailboxIdentity.fromValidatedProviderClaims(
+      requestedEmail: 'owner@example.com',
+      provider: 'google',
+      subject: 'verified-subject',
+      providerEmail: 'owner@example.com',
+      providerEmailVerified: true,
+    );
+    var disconnectCalls = 0;
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ScanPage(
+          onVerify: (email) async {
+            expect(email, 'owner@example.com');
+            return identity;
+          },
+          onDisconnect: () async {
+            disconnectCalls++;
+          },
+        ),
+      ),
+    ));
+
+    await tester.enterText(
+      find.byKey(const Key('google-mailbox-email-field')),
+      'owner@example.com',
+    );
+    await tester.tap(find.byKey(const Key('google-identity-verify-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Identità verificata'), findsOneWidget);
+    expect(find.text('owner@example.com'), findsOneWidget);
+    expect(find.textContaining('L’accesso Gmail e la scansione richiederanno'),
+        findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('google-identity-disconnect-button')));
+    await tester.pumpAndSettle();
+    expect(disconnectCalls, 1);
+    expect(find.text('Identità verificata'), findsNothing);
   });
 
 }
