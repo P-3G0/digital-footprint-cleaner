@@ -31,21 +31,21 @@ def ensure_internet_permission(manifest_path: Path) -> None:
     manifest = manifest_path.read_text(encoding="utf-8")
     permission = "android.permission.INTERNET"
     existing = re.search(
-        r'<uses-permission\\b[^>]*android:name\\s*=\\s*["\\']'
+        r'<uses-permission\b[^>]*android:name\s*=\s*["\']'
         + re.escape(permission)
-        + r'["\\'][^>]*/?>',
+        + r'["\'][^>]*/?>',
         manifest,
     )
     if existing:
         return
 
-    application = re.search(r'(?m)^\\s*<application\\b', manifest)
+    application = re.search(r'(?m)^\s*<application\b', manifest)
     if application is None:
         fail("Android main manifest has no application element")
 
-    indent = re.match(r'\\s*', application.group(0)).group(0)
+    indent = re.match(r'\s*', application.group(0)).group(0)
     permission_line = (
-        f'{indent}<uses-permission android:name="{permission}" />\\n'
+        f'{indent}<uses-permission android:name="{permission}" />\n'
     )
     manifest_path.write_text(
         manifest[:application.start()] + permission_line + manifest[application.start():],
