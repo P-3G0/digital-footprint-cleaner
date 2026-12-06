@@ -7,6 +7,7 @@ Evolvere il prototipo Windows v3 in un prodotto multipiattaforma per Android, iO
 - **Local-first:** scansione, classificazione e archivio delle evidenze restano sul dispositivo per impostazione predefinita.
 - **Privacy by design:** il backend non riceve il contenuto delle email né i risultati dettagliati delle scansioni.
 - **Least privilege:** autorizzazioni OAuth minime e revocabili; inizialmente Gmail in sola lettura.
+- **Mailbox ownership:** un indirizzo email non è associabile né scansionabile finché il provider non ne conferma il controllo tramite autenticazione OAuth; l'app non raccoglie mai password email.
 - **User in control:** nessuna cancellazione automatica di account, nessun invio automatico di richieste.
 - **Portable core:** logica di dominio separata da UI, API Google, database e servizi cloud.
 - **Testabilità:** classificatore, risolutore dei servizi e regole di scoring con test indipendenti.
@@ -36,13 +37,14 @@ La scelta definitiva dei pacchetti Flutter sarà fatta durante un proof of conce
 Il dominio non deve dipendere da Flutter UI, Gmail API o database.
 
 ## 5. Flusso di scansione
-1. L'utente avvia esplicitamente la connessione Gmail.
-2. Il client presenta il consenso Google e richiede lo scope minimo approvato.
-3. Il client recupera solo i messaggi necessari alla scansione.
-4. L'analisi avviene localmente: mittente, intestazioni, oggetto, testo utile e link.
-5. Il motore associa evidenze a un servizio, mantenendo separati dominio mittente e dominio del servizio.
-6. Il risultato viene salvato nel database locale con provenienza, motivazioni e livello di affidabilità.
-7. L'utente verifica i risultati e decide se aprire una procedura ufficiale o preparare una richiesta.
+1. L'utente inserisce l'indirizzo e avvia esplicitamente la connessione al provider.
+2. Il provider autentica l'utente con OAuth 2.0 / OpenID Connect; il client verifica l'identificativo stabile del soggetto e l'indirizzo restituito come verificato dal provider, confrontandolo con quello inserito.
+3. Se gli indirizzi non coincidono o il provider non attesta l'email come verificata, l'associazione e la scansione vengono bloccate.
+4. Solo dopo la verifica dell'identità il client richiede, con consenso separato e solo quando serve, gli scope Gmail minimi per la scansione in sola lettura.
+5. Il client recupera solo i messaggi necessari alla scansione.
+6. L'analisi avviene localmente: mittente, intestazioni, oggetto, testo utile e link.
+7. Il risultato viene salvato nel database locale con provenienza, motivazioni e livello di affidabilità.
+8. L'utente verifica i risultati e decide se aprire una procedura ufficiale o preparare una richiesta.
 
 Non salvare il corpo integrale delle email se non è indispensabile. Preferire evidenze minimizzate e configurabili.
 
@@ -82,12 +84,16 @@ Il browser introduce limiti diversi rispetto alle app native: storage, gestione 
 - Distribuzione client tramite store, installer desktop e hosting Web.
 - Firma delle build e processo di aggiornamento verificato.
 
-## 10. Decisioni ancora aperte
+## 10. Sicurezza dell'identità e collegamento email
+
+La procedura dettagliata è definita in [ADR-002 — Verifica proprietà casella email](ADR-002-email-ownership-verification.md). In sintesi: mai raccogliere password del provider; verificare l'identità tramite OAuth/OIDC e il claim email verificato; separare gli scope di identità da quelli Gmail; mantenere token e dati della casella sul dispositivo; consentire disconnessione e revoca.
+
+## 11. Decisioni ancora aperte
 - Supporto iniziale a Gmail soltanto o anche Microsoft Outlook.
 - Se la scansione Web sarà inclusa nel primo rilascio o successiva.
 - Strategia di account: uso locale senza registrazione e account opzionale per Premium.
 - Framework database locale e librerie OAuth per ogni target.
 - Modello di telemetria e diagnostica opt-in.
 
-## 11. Migrazione dalla v3
+## 12. Migrazione dalla v3
 La v3 Windows rimane intatta su `main`. Il lavoro multipiattaforma si sviluppa su un branch dedicato. Il classificatore e il catalogo Python sono la baseline funzionale: si documentano gli input/output, si creano casi di test condivisi e si migra la logica in Dart verificando risultati equivalenti. Nessuna riscrittura distruttiva del progetto Windows.
