@@ -249,6 +249,10 @@ void main() {
       ),
     ));
 
+    await tester.enterText(
+      find.byKey(const Key('google-mailbox-email-field')),
+      'owner@example.com',
+    );
     final verifyButton = find.byKey(const Key('google-identity-verify-button'));
     await tester.ensureVisible(verifyButton);
     await tester.tap(verifyButton);
