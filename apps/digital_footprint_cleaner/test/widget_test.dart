@@ -273,7 +273,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Lettura Gmail autorizzata'), findsOneWidget);
-    expect(find.textContaining('Nessuna email è stata letta'), findsOneWidget);
+    expect(find.textContaining('Nessuna email è stata letta'), findsNWidgets(2));
   });
 
   testWidgets('shows a safe diagnostic code for Google platform failures',
