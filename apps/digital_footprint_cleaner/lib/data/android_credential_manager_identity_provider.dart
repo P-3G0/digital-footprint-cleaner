@@ -29,20 +29,15 @@ class AndroidCredentialManagerIdentityProvider
       throw StateError('Google server client ID is not configured.');
     }
 
-    try {
-      return await _channel.invokeMethod<String>(
-        'authenticate',
-        <String, Object>{
-          'nonce': nonce,
-          'serverClientId': serverClientId,
-        },
-      );
-    } on PlatformException catch (exception) {
-      if (exception.code == 'cancelled') {
-        return null;
-      }
-      rethrow;
-    }
+    // Preserve native failure codes: treating every cancellation-like
+    // response as a user cancellation hid which Credential Manager flow failed.
+    return _channel.invokeMethod<String>(
+      'authenticate',
+      <String, Object>{
+        'nonce': nonce,
+        'serverClientId': serverClientId,
+      },
+    );
   }
 
   @override
