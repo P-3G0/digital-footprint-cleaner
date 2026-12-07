@@ -66,6 +66,14 @@ jobs:
       - name: Apply native Credential Manager POC bridge
         run: python tool/prepare_android_credential_manager_poc.py
 
+      - name: Configure stable Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: python tool/configure_android_signing.py
+
       - name: Install dependencies
         run: flutter pub get
 
