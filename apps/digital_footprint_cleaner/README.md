@@ -14,7 +14,7 @@ separate from the existing Python/Windows prototype in `app/`.
 - A secure-storage adapter and Gmail credential-store abstraction are in place.
 - No real email data is loaded.
 - Android Google identity-only OIDC proof of concept is implemented and has passed a manual test on a physical device (Google ID token signature/claims verified; no Gmail scopes requested).
-- Android Gmail read-only authorization POC is implemented behind a separate explicit user action. It requests only `gmail.readonly`, checks the granted scope and the authorized mailbox via the Gmail profile endpoint, and does not list or read messages. Manual device consent test is pending.
+- Android Gmail read-only authorization POC is implemented behind a separate explicit user action. It requests only `gmail.readonly`, checks the granted scope and the authorized mailbox via the Gmail profile endpoint, and does not list or read messages. The manual authorization, revocation, and fresh-consent cycle has been confirmed on a physical Android device; no mailbox messages have been read.
 - Gmail message scanning and classification from live messages are not implemented.
 - The backend is not called by the Flutter client.
 
@@ -70,3 +70,20 @@ before release.
 
 The credential-store abstraction does not implement Gmail authorization or
 scanning yet.
+
+## Android CI release signing
+
+The platform workflow can sign Android release APKs with a stable upload keystore.
+Create a dedicated keystore outside the repository and configure these four GitHub
+Actions repository secrets:
+
+- `ANDROID_KEYSTORE_BASE64`: base64-encoded keystore file
+- `ANDROID_KEY_ALIAS`: alias stored in the keystore
+- `ANDROID_KEY_PASSWORD`: private-key password
+- `ANDROID_STORE_PASSWORD`: keystore password
+
+The workflow writes the keystore and Gradle properties only into its temporary
+workspace. Both files are ignored by Git. Never commit the keystore or passwords,
+and keep a secure offline backup of the keystore. If the secrets are not yet
+configured, CI continues using its temporary debug signing so build validation
+can proceed; such APKs are not stable release artifacts.
