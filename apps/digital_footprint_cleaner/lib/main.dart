@@ -6,6 +6,7 @@ import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
 import 'domain/mailbox_identity.dart';
 import 'data/google_identity_runtime.dart';
+import 'data/android_gmail_authorization_provider.dart';
 import 'data/google_oidc_id_token_verifier.dart';
 import 'domain/google_mailbox_linker.dart';
 
@@ -59,6 +60,7 @@ class _HomeShellState extends State<HomeShell> {
 
   late final List<Widget> _pages;
   late final googleIdentityLinker = GoogleIdentityRuntime.createForCurrentPlatform();
+  late final gmailAuthorization = GoogleIdentityRuntime.createGmailAuthorizationForCurrentPlatform();
 
   @override
   void initState() {
@@ -73,6 +75,9 @@ class _HomeShellState extends State<HomeShell> {
         onDisconnect: googleIdentityLinker == null
             ? null
             : () => googleIdentityLinker!.disconnect(),
+        onAuthorizeGmail: gmailAuthorization == null
+            ? null
+            : (email) => gmailAuthorization!.authorizeReadOnly(expectedEmail: email),
       ),
       const PrivacyPage(),
     ];
@@ -505,12 +510,14 @@ class ScanPage extends StatefulWidget {
   const ScanPage({
     this.onVerify,
     this.onDisconnect,
+    this.onAuthorizeGmail,
     super.key,
   });
 
   /// Identity-only OIDC verification. This does not grant Gmail API access.
   final Future<VerifiedMailboxIdentity> Function(String email)? onVerify;
   final Future<void> Function()? onDisconnect;
+  final Future<GmailAuthorizationGrant?> Function(String email)? onAuthorizeGmail;
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -522,6 +529,7 @@ class _ScanPageState extends State<ScanPage> {
   bool _isBusy = false;
   String? _message;
   bool _isError = false;
+  GmailAuthorizationGrant? _gmailGrant;
 
   @override
   void dispose() {
@@ -546,6 +554,7 @@ class _ScanPageState extends State<ScanPage> {
       _message = 'Attendi la verifica tramite Google…';
       _isError = false;
       _identity = null;
+      _gmailGrant = null;
     });
 
     try {
@@ -609,6 +618,60 @@ class _ScanPageState extends State<ScanPage> {
       setState(() {
         _message = 'Verifica non riuscita per un errore imprevisto. '
             'Nessun dato della casella è stato acquisito.';
+        _isError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _authorizeGmail() async {
+    final authorize = widget.onAuthorizeGmail;
+    final identity = _identity;
+    if (authorize == null || identity == null || _isBusy || _gmailGrant != null) {
+      return;
+    }
+    setState(() {
+      _isBusy = true;
+      _message = 'Attendi la risposta di Google per l’autorizzazione Gmail…';
+      _isError = false;
+    });
+    try {
+      final grant = await authorize(identity.email);
+      if (!mounted) return;
+      setState(() {
+        _gmailGrant = grant;
+        _message = grant == null
+            ? 'Autorizzazione Gmail annullata. Nessuna email è stata letta.'
+            : 'Autorizzazione Gmail concessa e account verificato. Nessuna email è stata letta.';
+        _isError = false;
+      });
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      const safeCodes = <String>{
+        'scope_not_granted',
+        'account_mismatch',
+        'authorization_unavailable',
+        'authorization_failed',
+        'authorization_launch_failed',
+        'authorization_resolution_missing',
+        'authorization_state_missing',
+        'authorization_result_invalid',
+        'missing_access_token',
+        'gmail_profile_check_failed',
+        'invalid_arguments',
+        'already_in_progress',
+        'invalid_authorization_response',
+      };
+      final code = safeCodes.contains(error.code) ? error.code : 'authorization_error';
+      setState(() {
+        _message = 'Autorizzazione Gmail non completata (codice: $code). Nessuna email è stata letta.';
+        _isError = true;
+      });
+    } on Exception catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _message = 'Autorizzazione Gmail non completata. Nessuna email è stata letta.';
         _isError = true;
       });
     } finally {
@@ -715,6 +778,69 @@ class _ScanPageState extends State<ScanPage> {
         ],
         if (_identity != null) ...[
           const SizedBox(height: 12),
+          if (_gmailGrant == null) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Autorizzazione Gmail separata',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Se scegli di continuare, Google chiederà il permesso '
+                      'gmail.readonly: l’app potrà leggere i messaggi e le '
+                      'impostazioni Gmail. Non potrà inviare, modificare o '
+                      'cancellare email. In questa fase verificheremo soltanto '
+                      'il consenso e l’indirizzo della casella: nessun messaggio '
+                      'verrà elencato o letto.',
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      key: const Key('gmail-readonly-authorize-button'),
+                      onPressed: _isBusy || widget.onAuthorizeGmail == null
+                          ? null
+                          : _authorizeGmail,
+                      icon: const Icon(Icons.mail_lock_outlined),
+                      label: const Text('Autorizza lettura Gmail'),
+                    ),
+                    if (widget.onAuthorizeGmail == null)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text('Autorizzazione disponibile nella build Android configurata.'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ] else ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.verified, color: Colors.green),
+                        SizedBox(width: 8),
+                        Text('Lettura Gmail autorizzata'),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(_gmailGrant!.email,
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Google ha confermato il consenso gmail.readonly per questa casella. '
+                      'Nessuna email è stata letta e la scansione non è stata avviata.',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),

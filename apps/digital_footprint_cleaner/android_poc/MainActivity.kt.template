@@ -1,6 +1,17 @@
 package __PACKAGE__
 
 import android.os.CancellationSignal
+import android.app.Activity
+import android.content.Intent
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Scope
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -33,6 +44,9 @@ class MainActivity : FlutterActivity() {
     }
 
     private var activeCancellationSignal: CancellationSignal? = null
+    private var pendingGmailAuthorizationResult: MethodChannel.Result? = null
+    private var gmailAuthorizationInProgress = false
+    private val gmailProfileExecutor = Executors.newSingleThreadExecutor()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -44,6 +58,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "authenticate" -> authenticate(call, result)
                 "clearCredentialState" -> clearCredentialState(result)
+                "authorizeGmailReadOnly" -> authorizeGmailReadOnly(call, result)
                 else -> result.notImplemented()
             }
         }
@@ -291,6 +306,236 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * Requests the single Gmail read-only scope only after an explicit Dart UI
+     * action. The access token is never returned to Dart, logged, or persisted.
+     * A profile-only Gmail API request confirms which mailbox was authorized;
+     * no message list or message content is requested in this POC.
+     */
+    private fun authorizeGmailReadOnly(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val expectedEmail = call.argument<String>("expectedEmail")?.trim()
+        if (expectedEmail.isNullOrEmpty() || !expectedEmail.contains("@")) {
+            result.error(
+                "invalid_arguments",
+                "A verified Gmail address is required.",
+                null,
+            )
+            return
+        }
+        if (gmailAuthorizationInProgress) {
+            result.error(
+                "already_in_progress",
+                "A Gmail authorization request is already in progress.",
+                null,
+            )
+            return
+        }
+
+        gmailAuthorizationInProgress = true
+        pendingGmailAuthorizationResult = result
+        pendingGmailExpectedEmail = expectedEmail
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope(GMAIL_READONLY_SCOPE)))
+            .build()
+
+        try {
+            Identity.getAuthorizationClient(this)
+                .authorize(request)
+                .addOnSuccessListener { authorizationResult ->
+                    if (authorizationResult.hasResolution()) {
+                        val pendingIntent = authorizationResult.pendingIntent
+                        if (pendingIntent == null) {
+                            finishGmailAuthorizationWithError(
+                                "authorization_resolution_missing",
+                                "Google did not provide the requested consent screen.",
+                            )
+                            return@addOnSuccessListener
+                        }
+                        try {
+                            startIntentSenderForResult(
+                                pendingIntent.intentSender,
+                                GMAIL_AUTH_REQUEST_CODE,
+                                null,
+                                0,
+                                0,
+                                0,
+                            )
+                        } catch (_: android.content.IntentSender.SendIntentException) {
+                            finishGmailAuthorizationWithError(
+                                "authorization_launch_failed",
+                                "The Google authorization screen could not be opened.",
+                            )
+                        }
+                    } else {
+                        completeGmailAuthorization(authorizationResult, expectedEmail)
+                    }
+                }
+                .addOnFailureListener { exception ->
+                    val code = if (exception is ApiException) {
+                        "authorization_unavailable"
+                    } else {
+                        "authorization_failed"
+                    }
+                    finishGmailAuthorizationWithError(
+                        code,
+                        "Google Gmail authorization could not be completed.",
+                    )
+                }
+        } catch (_: Exception) {
+            finishGmailAuthorizationWithError(
+                "authorization_failed",
+                "Google Gmail authorization could not be started.",
+            )
+        }
+    }
+
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != GMAIL_AUTH_REQUEST_CODE) return
+
+        val pendingResult = pendingGmailAuthorizationResult
+        if (pendingResult == null) {
+            gmailAuthorizationInProgress = false
+            return
+        }
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            finishGmailAuthorizationAsCancelled()
+            return
+        }
+
+        try {
+            val authorizationResult =
+                Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
+            val expectedEmail = pendingGmailExpectedEmail
+            if (expectedEmail.isNullOrBlank()) {
+                finishGmailAuthorizationWithError(
+                    "authorization_state_missing",
+                    "The Gmail authorization state could not be verified.",
+                )
+                return
+            }
+            completeGmailAuthorization(authorizationResult, expectedEmail)
+        } catch (_: ApiException) {
+            finishGmailAuthorizationWithError(
+                "authorization_result_invalid",
+                "Google returned an invalid authorization result.",
+            )
+        }
+    }
+
+    private var pendingGmailExpectedEmail: String? = null
+
+    private fun completeGmailAuthorization(
+        authorizationResult: AuthorizationResult,
+        expectedEmail: String,
+    ) {
+        val grantedScopes = authorizationResult.grantedScopes.orEmpty()
+        if (!grantedScopes.contains(GMAIL_READONLY_SCOPE)) {
+            finishGmailAuthorizationWithError(
+                "scope_not_granted",
+                "The required Gmail read-only permission was not granted.",
+            )
+            return
+        }
+
+        val accessToken = authorizationResult.accessToken
+        if (accessToken.isNullOrBlank()) {
+            finishGmailAuthorizationWithError(
+                "missing_access_token",
+                "Google did not return a usable Gmail access token.",
+            )
+            return
+        }
+
+        // Keep the bearer token in this native stack frame only. Use it for
+        // users.getProfile, which returns mailbox metadata but no messages.
+        gmailProfileExecutor.execute {
+            try {
+                val authorizedEmail = fetchGmailProfileEmail(accessToken)
+                runOnUiThread {
+                    if (!authorizedEmail.equals(expectedEmail, ignoreCase = true)) {
+                        finishGmailAuthorizationWithError(
+                            "account_mismatch",
+                            "The authorized Google account does not match the verified address.",
+                        )
+                        return@runOnUiThread
+                    }
+                    val result = pendingGmailAuthorizationResult
+                    pendingGmailAuthorizationResult = null
+                    pendingGmailExpectedEmail = null
+                    gmailAuthorizationInProgress = false
+                    result?.success(
+                        mapOf(
+                            "authorized" to true,
+                            "email" to authorizedEmail,
+                            "grantedScopes" to listOf(GMAIL_READONLY_SCOPE),
+                            "accessTokenPresent" to true,
+                        ),
+                    )
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    finishGmailAuthorizationWithError(
+                        "gmail_profile_check_failed",
+                        "The Gmail permission could not be confirmed for the verified mailbox.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun fetchGmailProfileEmail(accessToken: String): String {
+        val connection = (URL(GMAIL_PROFILE_URL).openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 15000
+            connection.setRequestProperty("Authorization", "Bearer $accessToken")
+            connection.setRequestProperty("Accept", "application/json")
+            val status = connection.responseCode
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw IllegalStateException("Gmail profile request failed.")
+            }
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val email = JSONObject(body).optString("emailAddress").trim()
+            if (email.isEmpty()) {
+                throw IllegalStateException("Gmail profile response had no email.")
+            }
+            return email
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun finishGmailAuthorizationAsCancelled() {
+        val result = pendingGmailAuthorizationResult
+        pendingGmailAuthorizationResult = null
+        pendingGmailExpectedEmail = null
+        gmailAuthorizationInProgress = false
+        result?.success(
+            mapOf(
+                "authorized" to false,
+                "cancelled" to true,
+                "grantedScopes" to emptyList<String>(),
+            ),
+        )
+    }
+
+    private fun finishGmailAuthorizationWithError(code: String, message: String) {
+        val result = pendingGmailAuthorizationResult
+        pendingGmailAuthorizationResult = null
+        pendingGmailExpectedEmail = null
+        gmailAuthorizationInProgress = false
+        result?.error(code, message, null)
+    }
+
     private fun clearCredentialState(result: MethodChannel.Result) {
         try {
             credentialManager.clearCredentialStateAsync(
@@ -332,5 +577,10 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val CHANNEL_NAME =
             "digital_footprint_cleaner/google_identity"
+        const val GMAIL_AUTH_REQUEST_CODE = 7301
+        const val GMAIL_READONLY_SCOPE =
+            "https://www.googleapis.com/auth/gmail.readonly"
+        const val GMAIL_PROFILE_URL =
+            "https://gmail.googleapis.com/gmail/v1/users/me/profile"
     }
 }

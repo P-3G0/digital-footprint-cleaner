@@ -1,6 +1,6 @@
 # ADR-004 — Autorizzazione Gmail read-only separata dall'identità
 
-- **Stato:** decisione architetturale accettata; POC Android da implementare
+- **Stato:** decisione accettata; POC Android implementato, test CI e verifica manuale del consenso ancora da eseguire
 - **Data:** 2026-12-07
 - **Ambito:** richiesta del consenso Gmail e accesso locale ai messaggi per la scansione
 
@@ -48,4 +48,4 @@ L'applicazione deve poter leggere messaggi per identificare servizi, registrazio
 
 Il prodotto mantiene una separazione verificabile tra autenticazione e accesso ai dati. Il consenso Gmail può essere rifiutato senza perdere l'identità verificata. La scansione resta bloccata finché il consenso non è stato concesso e controllato.
 
-Questa ADR non abilita ancora l'accesso Gmail: nessun scope viene aggiunto al flusso esistente finché il POC dedicato non è implementato, testato e avviato dall'utente con consenso esplicito.
+Il POC Android ora invoca `AuthorizationClient.authorize()` soltanto dal pulsante esplicito, richiedendo unicamente `gmail.readonly` e senza offline access. Verifica che lo scope sia presente, che esista un access token e che `users.getProfile` restituisca l'indirizzo già verificato. Il token resta nella memoria nativa per la sola richiesta di profilo e non viene restituito a Dart, registrato o persistito. Il POC non elenca né legge messaggi. La verifica manuale sul dispositivo e l'eventuale successiva implementazione della scansione restano da fare.

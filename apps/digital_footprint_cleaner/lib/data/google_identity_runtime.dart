@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../domain/google_mailbox_linker.dart';
 import 'android_credential_manager_identity_provider.dart';
+import 'android_gmail_authorization_provider.dart';
 import 'google_oidc_id_token_verifier.dart';
 import 'secure_mailbox_nonce_generator.dart';
 
@@ -22,6 +23,17 @@ const googleWebServerClientId = String.fromEnvironment(
 /// been supplied to the build.
 class GoogleIdentityRuntime {
   const GoogleIdentityRuntime._();
+
+  static AndroidGmailAuthorizationProvider? createGmailAuthorizationForCurrentPlatform({
+    bool isWeb = kIsWeb,
+    TargetPlatform? platform,
+  }) {
+    final currentPlatform = platform ?? defaultTargetPlatform;
+    if (isWeb || currentPlatform != TargetPlatform.android) {
+      return null;
+    }
+    return AndroidGmailAuthorizationProvider();
+  }
 
   static GoogleMailboxLinker? createForCurrentPlatform({
     bool isWeb = kIsWeb,

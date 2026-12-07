@@ -14,7 +14,8 @@ separate from the existing Python/Windows prototype in `app/`.
 - A secure-storage adapter and Gmail credential-store abstraction are in place.
 - No real email data is loaded.
 - Android Google identity-only OIDC proof of concept is implemented and has passed a manual test on a physical device (Google ID token signature/claims verified; no Gmail scopes requested).
-- Gmail API authorization and scanning are not implemented. They remain a separate, explicit user-consent phase.
+- Android Gmail read-only authorization POC is implemented behind a separate explicit user action. It requests only `gmail.readonly`, checks the granted scope and the authorized mailbox via the Gmail profile endpoint, and does not list or read messages. Manual device consent test is pending.
+- Gmail message scanning and classification from live messages are not implemented.
 - The backend is not called by the Flutter client.
 
 ## Android Credential Manager proof of concept
