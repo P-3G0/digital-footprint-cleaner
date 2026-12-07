@@ -1,3 +1,4 @@
+import 'dart:ui' show Size;
 import 'package:digital_footprint_cleaner/main.dart';
 import 'package:digital_footprint_cleaner/data/android_gmail_authorization_provider.dart';
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
