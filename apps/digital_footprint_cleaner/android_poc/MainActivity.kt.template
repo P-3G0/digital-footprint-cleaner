@@ -184,8 +184,9 @@ class MainActivity : FlutterActivity() {
                         }
                         activeCancellationSignal = null
                         val code = when (exception) {
-                            is GetCredentialCancellationException -> "cancelled"
-                            else -> "credential_error"
+                            is GetCredentialCancellationException ->
+                                "credential_manager_initial_cancelled"
+                            else -> "credential_manager_initial_error"
                         }
                         result.error(
                             code,
