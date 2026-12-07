@@ -277,7 +277,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Consenso Gmail verificato'), findsOneWidget);
     expect(find.textContaining('Il token non viene salvato'), findsOneWidget);
-    expect(find.textContaining('Nessuna email è stata letta'), findsNWidgets(2));
+    expect(find.textContaining('Nessuna email è stata letta'), findsOneWidget);
+    expect(find.textContaining('nessuna email è stata letta'), findsOneWidget);
 
     final disconnectButton =
         find.byKey(const Key('google-identity-disconnect-button'));
