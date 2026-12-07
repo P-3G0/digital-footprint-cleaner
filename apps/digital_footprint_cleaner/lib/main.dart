@@ -691,7 +691,9 @@ class _ScanPageState extends State<ScanPage> {
       if (!mounted) return;
       setState(() {
         _identity = null;
-        _message = 'Sessione delle credenziali Google chiusa.';
+        _gmailGrant = null;
+        _emailController.clear();
+        _message = 'Sessione locale Google scollegata. Il consenso eventualmente concesso a Google non è stato revocato.';
         _isError = false;
       });
     } on Exception catch (_) {
@@ -825,7 +827,7 @@ class _ScanPageState extends State<ScanPage> {
                       children: [
                         Icon(Icons.verified, color: Colors.green),
                         SizedBox(width: 8),
-                        Text('Lettura Gmail autorizzata'),
+                        Text('Consenso Gmail verificato'),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -833,8 +835,8 @@ class _ScanPageState extends State<ScanPage> {
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 8),
                     const Text(
-                      'Google ha confermato il consenso gmail.readonly per questa casella. '
-                      'Nessuna email è stata letta e la scansione non è stata avviata.',
+                      'Google ha confermato il consenso gmail.readonly e la corrispondenza della casella. '
+                      'Il token non viene salvato: nessuna email è stata letta e la scansione non è stata avviata.',
                     ),
                   ],
                 ),

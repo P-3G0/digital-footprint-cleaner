@@ -232,6 +232,7 @@ void main() {
       providerEmailVerified: true,
     );
     var authorizationCalls = 0;
+    var disconnectCalls = 0;
 
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -244,6 +245,9 @@ void main() {
               email: 'owner@example.com',
               grantedScopes: [gmailReadOnlyScope],
             );
+          },
+          onDisconnect: () async {
+            disconnectCalls++;
           },
         ),
       ),
@@ -271,8 +275,24 @@ void main() {
 
     expect(authorizationCalls, 1);
     await tester.pumpAndSettle();
-    expect(find.text('Lettura Gmail autorizzata'), findsOneWidget);
+    expect(find.text('Consenso Gmail verificato'), findsOneWidget);
+    expect(find.textContaining('Il token non viene salvato'), findsOneWidget);
     expect(find.textContaining('Nessuna email è stata letta'), findsNWidgets(2));
+
+    final disconnectButton =
+        find.byKey(const Key('google-identity-disconnect-button'));
+    await tester.ensureVisible(disconnectButton);
+    await tester.tap(disconnectButton);
+    await tester.pumpAndSettle();
+
+    expect(disconnectCalls, 1);
+    expect(find.text('Identità verificata'), findsNothing);
+    expect(find.text('Consenso Gmail verificato'), findsNothing);
+    expect(find.byKey(const Key('gmail-readonly-authorize-button')), findsNothing);
+    expect(
+      find.textContaining('Il consenso eventualmente concesso a Google non è stato revocato.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows a safe diagnostic code for Google platform failures',
