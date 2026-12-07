@@ -190,13 +190,22 @@ void main() {
     await tester.tap(verifyButton);
     await tester.pump();
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Identità verificata'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
 
     expect(find.text('Identità verificata'), findsOneWidget);
     expect(find.text('owner@example.com'), findsNWidgets(2));
     expect(find.textContaining('L’accesso Gmail e la scansione richiederanno'),
         findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('google-identity-disconnect-button')));
+    final disconnectButton =
+        find.byKey(const Key('google-identity-disconnect-button'));
+    await tester.ensureVisible(disconnectButton);
+    await tester.tap(disconnectButton);
     await tester.pumpAndSettle();
     expect(disconnectCalls, 1);
     expect(find.text('Identità verificata'), findsNothing);
@@ -235,18 +244,34 @@ void main() {
     await tester.tap(verifyButton);
     await tester.pump();
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Identità verificata'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
 
     expect(find.text('Identità verificata'), findsOneWidget);
     expect(authorizationCalls, 0);
     expect(find.byKey(const Key('gmail-readonly-authorize-button')), findsOneWidget);
 
     final authorizeButton = find.byKey(const Key('gmail-readonly-authorize-button'));
-    await tester.ensureVisible(authorizeButton);
+    await tester.scrollUntilVisible(
+      authorizeButton,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(authorizeButton);
     await tester.pump();
     await tester.pumpAndSettle();
 
     expect(authorizationCalls, 1);
+    await tester.scrollUntilVisible(
+      find.text('Lettura Gmail autorizzata'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Lettura Gmail autorizzata'), findsOneWidget);
     expect(find.textContaining('Nessuna email è stata letta'), findsOneWidget);
   });
