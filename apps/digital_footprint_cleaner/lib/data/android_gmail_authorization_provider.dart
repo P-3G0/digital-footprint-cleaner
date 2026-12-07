@@ -26,6 +26,21 @@ class AndroidGmailAuthorizationProvider {
 
   final MethodChannel _channel;
 
+  Future<void> revokeAccess({required String email}) async {
+    final account = email.trim();
+    if (account.isEmpty || !account.contains('@')) {
+      throw ArgumentError.value(
+        email,
+        'email',
+        'A verified email address is required.',
+      );
+    }
+    await _channel.invokeMethod<void>(
+      'revokeGoogleAccess',
+      <String, Object>{'email': account},
+    );
+  }
+
   Future<GmailAuthorizationGrant?> authorizeReadOnly({
     required String expectedEmail,
   }) async {

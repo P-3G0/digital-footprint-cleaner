@@ -78,6 +78,9 @@ class _HomeShellState extends State<HomeShell> {
         onAuthorizeGmail: gmailAuthorization == null
             ? null
             : (email) => gmailAuthorization!.authorizeReadOnly(expectedEmail: email),
+        onRevokeGmail: gmailAuthorization == null
+            ? null
+            : (email) => gmailAuthorization!.revokeAccess(email: email),
       ),
       const PrivacyPage(),
     ];
@@ -511,6 +514,7 @@ class ScanPage extends StatefulWidget {
     this.onVerify,
     this.onDisconnect,
     this.onAuthorizeGmail,
+    this.onRevokeGmail,
     super.key,
   });
 
@@ -518,6 +522,7 @@ class ScanPage extends StatefulWidget {
   final Future<VerifiedMailboxIdentity> Function(String email)? onVerify;
   final Future<void> Function()? onDisconnect;
   final Future<GmailAuthorizationGrant?> Function(String email)? onAuthorizeGmail;
+  final Future<void> Function(String email)? onRevokeGmail;
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -672,6 +677,67 @@ class _ScanPageState extends State<ScanPage> {
       if (!mounted) return;
       setState(() {
         _message = 'Autorizzazione Gmail non completata. Nessuna email è stata letta.';
+        _isError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _revokeGmailAccess() async {
+    final revoke = widget.onRevokeGmail;
+    final identity = _identity;
+    final grant = _gmailGrant;
+    if (revoke == null || identity == null || grant == null || _isBusy) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Revocare l’accesso Google?'),
+        content: const Text(
+          'Google revocherà tutte le autorizzazioni concesse a questa app, '
+          'non soltanto Gmail. Per riutilizzare le funzioni Google dovrai '
+          'autorizzare nuovamente l’accesso.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Revoca accesso'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _isBusy = true;
+      _message = 'Revoca delle autorizzazioni Google in corso…';
+      _isError = false;
+    });
+    try {
+      await revoke(identity.email);
+      if (!mounted) return;
+      setState(() {
+        _identity = null;
+        _gmailGrant = null;
+        _emailController.clear();
+        _message = 'Autorizzazioni Google revocate. Per riconnettere l’account sarà necessario concedere nuovamente i permessi.';
+        _isError = false;
+      });
+    } on PlatformException catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _message = 'Google non ha confermato la revoca. Lo stato di autorizzazione non è stato cancellato.';
+        _isError = true;
+      });
+    } on Exception catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _message = 'Revoca non completata. Riprova più tardi.';
         _isError = true;
       });
     } finally {
@@ -837,6 +903,15 @@ class _ScanPageState extends State<ScanPage> {
                     const Text(
                       'Google ha confermato il consenso gmail.readonly e la corrispondenza della casella. '
                       'Il token non viene salvato: nessuna email è stata letta e la scansione non è stata avviata.',
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      key: const Key('gmail-revoke-access-button'),
+                      onPressed: _isBusy || widget.onRevokeGmail == null
+                          ? null
+                          : _revokeGmailAccess,
+                      icon: const Icon(Icons.block_outlined),
+                      label: const Text('Revoca autorizzazioni Google'),
                     ),
                   ],
                 ),

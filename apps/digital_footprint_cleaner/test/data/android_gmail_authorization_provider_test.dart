@@ -36,6 +36,29 @@ void main() {
     expect(grant?.grantedScopes, [gmailReadOnlyScope]);
   });
 
+  test('requests native Google access revocation for the verified account', () async {
+    MethodCall? capturedCall;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      capturedCall = call;
+      return null;
+    });
+
+    final provider = AndroidGmailAuthorizationProvider(channel: channel);
+    await provider.revokeAccess(email: 'owner@example.com');
+
+    expect(capturedCall?.method, 'revokeGoogleAccess');
+    expect(capturedCall?.arguments, {'email': 'owner@example.com'});
+  });
+
+  test('rejects revocation without a valid verified email', () async {
+    final provider = AndroidGmailAuthorizationProvider(channel: channel);
+    await expectLater(
+      provider.revokeAccess(email: 'not-an-email'),
+      throwsArgumentError,
+    );
+  });
+
   test('returns null when the user cancels the consent flow', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async => <String, Object?>{

@@ -1,10 +1,12 @@
 package __PACKAGE__
 
+import android.accounts.Account
 import android.os.CancellationSignal
 import android.app.Activity
 import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
@@ -59,6 +61,7 @@ class MainActivity : FlutterActivity() {
                 "authenticate" -> authenticate(call, result)
                 "clearCredentialState" -> clearCredentialState(result)
                 "authorizeGmailReadOnly" -> authorizeGmailReadOnly(call, result)
+                "revokeGoogleAccess" -> revokeGoogleAccess(call, result)
                 else -> result.notImplemented()
             }
         }
@@ -536,6 +539,53 @@ class MainActivity : FlutterActivity() {
         result?.error(code, message, null)
     }
 
+    /**
+     * Revokes all OAuth scopes previously granted to this application for the
+     * verified Google account. Google also clears its cached authorization
+     * tokens; future authorization requires fresh user consent.
+     */
+    private fun revokeGoogleAccess(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val email = call.argument<String>("email")?.trim()
+        if (email.isNullOrEmpty() || !email.contains("@")) {
+            result.error(
+                "invalid_arguments",
+                "A verified Google account email is required.",
+                null,
+            )
+            return
+        }
+
+        val account = Account(email, GOOGLE_ACCOUNT_TYPE)
+        val request = RevokeAccessRequest.builder()
+            .setAccount(account)
+            .setScopes(listOf(Scope(GMAIL_READONLY_SCOPE)))
+            .build()
+
+        try {
+            Identity.getAuthorizationClient(this)
+                .revokeAccess(request)
+                .addOnSuccessListener {
+                    result.success(null)
+                }
+                .addOnFailureListener {
+                    result.error(
+                        "revocation_failed",
+                        "Google did not confirm revocation of application access.",
+                        null,
+                    )
+                }
+        } catch (_: Exception) {
+            result.error(
+                "revocation_failed",
+                "Google access revocation could not be started.",
+                null,
+            )
+        }
+    }
+
     private fun clearCredentialState(result: MethodChannel.Result) {
         try {
             credentialManager.clearCredentialStateAsync(
@@ -578,6 +628,7 @@ class MainActivity : FlutterActivity() {
         const val CHANNEL_NAME =
             "digital_footprint_cleaner/google_identity"
         const val GMAIL_AUTH_REQUEST_CODE = 7301
+        const val GOOGLE_ACCOUNT_TYPE = "com.google"
         const val GMAIL_READONLY_SCOPE =
             "https://www.googleapis.com/auth/gmail.readonly"
         const val GMAIL_PROFILE_URL =
