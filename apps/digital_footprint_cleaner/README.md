@@ -33,10 +33,13 @@ The bridge:
 - returns the opaque token to the Dart identity verifier in memory;
 - exposes Credential Manager session clearing for sign-out.
 
-The Dart adapter is deliberately not wired into the production UI yet. A Google
-Cloud OAuth project, Android package/signing registration, and Web client ID are
-still required for an end-to-end sign-in test. CI compilation does not prove that
-Google sign-in works on a physical device.
+The Dart adapter is deliberately not wired into the production UI yet. The
+identity-only OIDC proof of concept has nevertheless passed a manual test on a
+physical Android device, including sign-in, local sign-out, Google access revocation,
+and a fresh sign-in/consent after revocation. This validates the tested CI/debug
+signing configuration only; it does not validate Gmail authorization or production
+release signing. CI compilation alone does not prove that Google sign-in works on
+a physical device.
 
 The POC uses stable Credential Manager 1.6.0 and Google ID 1.2.1 dependencies.
 No SDK is approved for production by this change.
