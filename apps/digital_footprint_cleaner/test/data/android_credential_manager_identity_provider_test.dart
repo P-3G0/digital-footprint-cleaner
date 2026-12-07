@@ -38,9 +38,11 @@ void main() {
     });
   });
 
-  test('maps user cancellation to null', () async {
+  test('preserves native cancellation code for phase-specific diagnosis', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
-      throw PlatformException(code: 'cancelled');
+      throw PlatformException(
+        code: 'google_sign_in_fallback_cancelled',
+      );
     });
 
     final provider = AndroidCredentialManagerIdentityProvider(
@@ -48,7 +50,16 @@ void main() {
       channel: channel,
     );
 
-    expect(await provider.authenticate(nonce: 'fresh-nonce'), isNull);
+    await expectLater(
+      provider.authenticate(nonce: 'fresh-nonce'),
+      throwsA(
+        isA<PlatformException>().having(
+          (error) => error.code,
+          'code',
+          'google_sign_in_fallback_cancelled',
+        ),
+      ),
+    );
   });
 
   test('rejects empty nonce before invoking native code', () async {
