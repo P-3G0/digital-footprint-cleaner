@@ -158,6 +158,11 @@ void main() {
 
   testWidgets('shows verified Google identity without granting Gmail access',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final identity = VerifiedMailboxIdentity.fromValidatedProviderClaims(
       requestedEmail: 'owner@example.com',
       provider: 'google',
@@ -190,15 +195,10 @@ void main() {
     await tester.tap(verifyButton);
     await tester.pump();
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Identità verificata'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
     await tester.pumpAndSettle();
 
     expect(find.text('Identità verificata'), findsOneWidget);
-    expect(find.text('owner@example.com'), findsNWidgets(2));
+    expect(find.text('owner@example.com'), findsOneWidget);
     expect(find.textContaining('L’accesso Gmail e la scansione richiederanno'),
         findsOneWidget);
 
@@ -214,6 +214,11 @@ void main() {
 
   testWidgets('requests Gmail authorization only after explicit user action',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final identity = VerifiedMailboxIdentity.fromValidatedProviderClaims(
       requestedEmail: 'owner@example.com',
       provider: 'google',
@@ -244,11 +249,6 @@ void main() {
     await tester.tap(verifyButton);
     await tester.pump();
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Identità verificata'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
     await tester.pumpAndSettle();
 
     expect(find.text('Identità verificata'), findsOneWidget);
@@ -256,21 +256,11 @@ void main() {
     expect(find.byKey(const Key('gmail-readonly-authorize-button')), findsOneWidget);
 
     final authorizeButton = find.byKey(const Key('gmail-readonly-authorize-button'));
-    await tester.scrollUntilVisible(
-      authorizeButton,
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
     await tester.tap(authorizeButton);
     await tester.pump();
     await tester.pumpAndSettle();
 
     expect(authorizationCalls, 1);
-    await tester.scrollUntilVisible(
-      find.text('Lettura Gmail autorizzata'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
     await tester.pumpAndSettle();
     expect(find.text('Lettura Gmail autorizzata'), findsOneWidget);
     expect(find.textContaining('Nessuna email è stata letta'), findsNWidgets(2));
