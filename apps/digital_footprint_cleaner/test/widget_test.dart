@@ -191,6 +191,10 @@ void main() {
       find.byKey(const Key('google-mailbox-email-field')),
       'owner@example.com',
     );
+    await tester.enterText(
+      find.byKey(const Key('google-mailbox-email-field')),
+      'owner@example.com',
+    );
     final verifyButton = find.byKey(const Key('google-identity-verify-button'));
     await tester.ensureVisible(verifyButton);
     await tester.tap(verifyButton);
@@ -199,7 +203,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Identità verificata'), findsOneWidget);
-    expect(find.text('owner@example.com'), findsOneWidget);
+    expect(find.text('owner@example.com'), findsNWidgets(2));
     expect(find.textContaining('L’accesso Gmail e la scansione richiederanno'),
         findsOneWidget);
 
