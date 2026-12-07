@@ -177,7 +177,6 @@ class MainActivity : FlutterActivity() {
                             requestGoogleSignInFallback(
                                 serverClientId,
                                 nonce,
-                                cancellationSignal,
                                 result,
                             )
                             return
@@ -209,9 +208,13 @@ class MainActivity : FlutterActivity() {
     private fun requestGoogleSignInFallback(
         serverClientId: String,
         nonce: String,
-        cancellationSignal: CancellationSignal,
         result: MethodChannel.Result,
     ) {
+        // The initial GetGoogleIdOption request has already completed with
+        // NoCredentialException. Give the explicit button fallback its own
+        // cancellation signal rather than reusing the completed request's signal.
+        val fallbackCancellationSignal = CancellationSignal()
+        activeCancellationSignal = fallbackCancellationSignal
         val option = try {
             GetSignInWithGoogleOption.Builder(serverClientId)
                 .setNonce(nonce)
@@ -234,7 +237,7 @@ class MainActivity : FlutterActivity() {
             credentialManager.getCredentialAsync(
                 this,
                 request,
-                cancellationSignal,
+                fallbackCancellationSignal,
                 callbackExecutor,
                 object : androidx.credentials.CredentialManagerCallback<
                     androidx.credentials.GetCredentialResponse,
