@@ -608,6 +608,11 @@ class _ScanPageState extends State<ScanPage> {
       if (!mounted) return;
       const safeCodes = <String>{
         'cancelled', 'no_credential', 'credential_error',
+        'credential_manager_initial_cancelled',
+        'credential_manager_initial_error',
+        'google_sign_in_fallback_cancelled',
+        'google_sign_in_fallback_no_credential',
+        'google_sign_in_fallback_error',
         'invalid_arguments', 'invalid_configuration', 'already_in_progress',
         'unexpected_credential', 'missing_identity_token',
         'invalid_identity_response',
