@@ -250,9 +250,11 @@ class MainActivity : FlutterActivity() {
                     override fun onError(exception: GetCredentialException) {
                         activeCancellationSignal = null
                         val code = when (exception) {
-                            is GetCredentialCancellationException -> "cancelled"
-                            is NoCredentialException -> "no_credential"
-                            else -> "credential_error"
+                            is GetCredentialCancellationException ->
+                                "google_sign_in_fallback_cancelled"
+                            is NoCredentialException ->
+                                "google_sign_in_fallback_no_credential"
+                            else -> "google_sign_in_fallback_error"
                         }
                         result.error(
                             code,
