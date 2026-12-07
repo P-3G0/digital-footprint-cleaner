@@ -802,7 +802,7 @@ class _ScanPageState extends State<ScanPage> {
                       onPressed: _isBusy || widget.onAuthorizeGmail == null
                           ? null
                           : _authorizeGmail,
-                      icon: const Icon(Icons.mail_lock_outlined),
+                      icon: const Icon(Icons.lock_outline),
                       label: const Text('Autorizza lettura Gmail'),
                     ),
                     if (widget.onAuthorizeGmail == null)
@@ -858,9 +858,12 @@ class _ScanPageState extends State<ScanPage> {
                   Text(_identity!.email,
                       style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Questo conferma soltanto l’identità Google. '
-                    'L’accesso Gmail e la scansione richiederanno un’autorizzazione separata.',
+                  Text(
+                    _gmailGrant == null
+                        ? 'Questo conferma soltanto l’identità Google. '
+                            'L’accesso Gmail e la scansione richiederanno un’autorizzazione separata.'
+                        : 'Identità Google e consenso Gmail sono stati verificati separatamente. '
+                            'La scansione non è stata avviata.',
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(

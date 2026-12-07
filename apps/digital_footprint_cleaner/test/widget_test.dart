@@ -1,4 +1,5 @@
 import 'package:digital_footprint_cleaner/main.dart';
+import 'package:digital_footprint_cleaner/data/android_gmail_authorization_provider.dart';
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
 import 'package:digital_footprint_cleaner/domain/account_finding.dart';
@@ -184,7 +185,10 @@ void main() {
       find.byKey(const Key('google-mailbox-email-field')),
       'owner@example.com',
     );
-    await tester.tap(find.byKey(const Key('google-identity-verify-button')));
+    final verifyButton = find.byKey(const Key('google-identity-verify-button'));
+    await tester.ensureVisible(verifyButton);
+    await tester.tap(verifyButton);
+    await tester.pump();
     await tester.pumpAndSettle();
 
     expect(find.text('Identità verificata'), findsOneWidget);
@@ -198,6 +202,54 @@ void main() {
     expect(find.text('Identità verificata'), findsNothing);
   });
 
+
+  testWidgets('requests Gmail authorization only after explicit user action',
+      (WidgetTester tester) async {
+    final identity = VerifiedMailboxIdentity.fromValidatedProviderClaims(
+      requestedEmail: 'owner@example.com',
+      provider: 'google',
+      subject: 'verified-subject',
+      providerEmail: 'owner@example.com',
+      providerEmailVerified: true,
+    );
+    var authorizationCalls = 0;
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ScanPage(
+          onVerify: (_) async => identity,
+          onAuthorizeGmail: (email) async {
+            authorizationCalls++;
+            expect(email, 'owner@example.com');
+            return const GmailAuthorizationGrant(
+              email: 'owner@example.com',
+              grantedScopes: [gmailReadOnlyScope],
+            );
+          },
+        ),
+      ),
+    ));
+
+    final verifyButton = find.byKey(const Key('google-identity-verify-button'));
+    await tester.ensureVisible(verifyButton);
+    await tester.tap(verifyButton);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Identità verificata'), findsOneWidget);
+    expect(authorizationCalls, 0);
+    expect(find.byKey(const Key('gmail-readonly-authorize-button')), findsOneWidget);
+
+    final authorizeButton = find.byKey(const Key('gmail-readonly-authorize-button'));
+    await tester.ensureVisible(authorizeButton);
+    await tester.tap(authorizeButton);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(authorizationCalls, 1);
+    expect(find.text('Lettura Gmail autorizzata'), findsOneWidget);
+    expect(find.textContaining('Nessuna email è stata letta'), findsOneWidget);
+  });
 
   testWidgets('shows a safe diagnostic code for Google platform failures',
       (WidgetTester tester) async {
