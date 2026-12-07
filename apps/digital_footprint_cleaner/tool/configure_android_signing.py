@@ -83,7 +83,7 @@ def configure() -> bool:
         if "import java.util.Properties" not in gradle:
             gradle = imports + gradle
 
-        plugins_end = re.search(r"(?ms)^plugins\\s*\\{.*?^\\}", gradle)
+        plugins_end = re.search(r"(?ms)^plugins\s*\{.*?^\}", gradle)
         if plugins_end is None:
             fail("could not locate the generated Kotlin Gradle plugins block")
         properties_block = (
@@ -95,8 +95,8 @@ def configure() -> bool:
         )
         gradle = gradle[:plugins_end.end()] + properties_block + gradle[plugins_end.end():]
 
-        android_start = re.search(r"(?m)^android\\s*\\{", gradle)
-        build_types = re.search(r"(?m)^\\s*buildTypes\\s*\\{", gradle)
+        android_start = re.search(r"(?m)^android\s*\{", gradle)
+        build_types = re.search(r"(?m)^\s*buildTypes\s*\{", gradle)
         if android_start is None or build_types is None:
             fail("could not locate Android buildTypes in Kotlin Gradle file")
         signing_block = (
@@ -110,7 +110,7 @@ def configure() -> bool:
             "    }\n\n"
         )
         gradle = gradle[:build_types.start()] + signing_block + gradle[build_types.start():]
-        release_block = re.search(r"(?m)^\\s*release\\s*\\{", gradle)
+        release_block = re.search(r"(?m)^\s*release\s*\{", gradle)
         if release_block is None:
             fail("could not locate release buildType in Kotlin Gradle file")
         line_end = gradle.find("\n", release_block.end())
@@ -129,12 +129,12 @@ def configure() -> bool:
             "    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))\n"
             "}\n"
         )
-        plugins_end = re.search(r"(?ms)^plugins\\s*\\{.*?^\\}", gradle)
+        plugins_end = re.search(r"(?ms)^plugins\s*\{.*?^\}", gradle)
         if plugins_end is None:
             fail("could not locate the generated Groovy Gradle plugins block")
         gradle = gradle[:plugins_end.end()] + properties_block + gradle[plugins_end.end():]
 
-        build_types = re.search(r"(?m)^\\s*buildTypes\\s*\\{", gradle)
+        build_types = re.search(r"(?m)^\s*buildTypes\s*\{", gradle)
         if build_types is None:
             fail("could not locate buildTypes in Groovy Gradle file")
         signing_block = (
@@ -148,7 +148,7 @@ def configure() -> bool:
             "    }\n\n"
         )
         gradle = gradle[:build_types.start()] + signing_block + gradle[build_types.start():]
-        release_block = re.search(r"(?m)^\\s*release\\s*\\{", gradle)
+        release_block = re.search(r"(?m)^\s*release\s*\{", gradle)
         if release_block is None:
             fail("could not locate release buildType in Groovy Gradle file")
         line_end = gradle.find("\n", release_block.end())
