@@ -13,7 +13,8 @@ separate from the existing Python/Windows prototype in `app/`.
 - The production app starts with an empty local database; sample records are used only by automated UI tests.
 - A secure-storage adapter and Gmail credential-store abstraction are in place.
 - No real email data is loaded.
-- Gmail OAuth and scanning are not implemented.
+- Android Google identity-only OIDC proof of concept is implemented and has passed a manual test on a physical device (Google ID token signature/claims verified; no Gmail scopes requested).
+- Gmail API authorization and scanning are not implemented. They remain a separate, explicit user-consent phase.
 - The backend is not called by the Flutter client.
 
 ## Android Credential Manager proof of concept

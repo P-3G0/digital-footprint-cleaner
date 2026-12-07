@@ -1,6 +1,6 @@
 # ADR-003 — Strategia di integrazione OAuth/OIDC multipiattaforma
 
-- **Stato:** guardrail architetturali accettati; selezione degli SDK in attesa di proof of concept per piattaforma
+- **Stato:** guardrail architetturali accettati; POC Android identity-only verificato manualmente su dispositivo fisico; autorizzazione Gmail e adapter delle altre piattaforme ancora da implementare
 - **Data:** 2026-12-06
 - **Ambito:** autenticazione Google, verifica dell'identità e successiva autorizzazione Gmail nel client Flutter
 
@@ -129,7 +129,7 @@ Il test end-to-end con Google non può iniziare finché non sono configurati in 
 
 Non committare file `google-services.json` contenenti configurazioni non destinate al repository, segreti o credenziali private. I client ID sono identificativi pubblici, ma vanno comunque forniti tramite configurazione di ambiente/build appropriata.
 
-**Stato:** direzione del POC definita; implementazione e verifica end-to-end non ancora eseguite. Nessuna piattaforma è ancora approvata per produzione.
+**Stato aggiornato al 7 dicembre 2026:** il POC Android identity-only con Credential Manager, nonce per tentativo e verifica locale ID token/JWKS è stato compilato in CI e verificato manualmente su dispositivo fisico. Il test ha confermato l'identità Google richiesta senza richiedere scope Gmail. Questo risultato non equivale all'autorizzazione Gmail e non approva Android per produzione. L'autorizzazione Gmail read-only è definita separatamente in ADR-004; i POC delle altre piattaforme restano da eseguire. Nessuna piattaforma è ancora approvata per produzione.
 
 
 
