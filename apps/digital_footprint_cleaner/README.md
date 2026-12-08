@@ -85,8 +85,13 @@ Actions repository secrets:
 - `ANDROID_KEY_PASSWORD`: private-key password
 - `ANDROID_STORE_PASSWORD`: keystore password
 
-The workflow writes the keystore and Gradle properties only into its temporary
-workspace. Both files are ignored by Git. Never commit the keystore or passwords,
-and keep a secure offline backup of the keystore. If the secrets are not yet
-configured, CI continues using its temporary debug signing so build validation
-can proceed; such APKs are not stable release artifacts.
+The workflow writes the keystore and Gradle properties only into its
+temporary workspace. Both files are ignored by Git. Never commit the keystore or
+passwords, and keep a secure offline backup of the keystore.
+
+The Android job may still compile an APK with temporary CI debug signing when
+the four secrets are absent, so compilation and emulator tests can run. However,
+the workflow now publishes a downloadable APK artifact only when stable signing
+has been configured successfully. A debug-signed APK is not published as a
+candidate for physical-device OAuth testing because its certificate may change
+between CI runs and therefore may not match the Android OAuth client's SHA-1.
