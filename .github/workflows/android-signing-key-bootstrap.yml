@@ -1,0 +1,46 @@
+name: Android signing key bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-signing-key-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  generate-encrypted-keystore:
+    name: Generate encrypted Android signing keystore
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java for keytool
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install encryption dependency
+        run: python -m pip install --disable-pip-version-check 'cryptography>=44,<47'
+
+      - name: Generate and encrypt signing bundle
+        env:
+          ANDROID_KEYSTORE_EXPORT_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_EXPORT_PASSWORD }}
+        run: python apps/digital_footprint_cleaner/tool/android_signing_bundle.py create
+
+      - name: Upload encrypted bundle only
+        uses: actions/upload-artifact@v4
+        with:
+          name: dfc-android-signing-bundle-encrypted
+          path: dist/android-signing-bundle.dfcenc
+          if-no-files-found: error
+          retention-days: 1
