@@ -2,6 +2,11 @@ name: Android signing key bootstrap
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/multiplatform-foundation
+    paths:
+      - .github/workflows/android-signing-key-bootstrap.yml
 
 permissions:
   contents: read
