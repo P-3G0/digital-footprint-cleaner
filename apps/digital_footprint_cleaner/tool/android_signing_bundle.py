@@ -78,14 +78,20 @@ def create_bundle(output: Path) -> None:
     print("Only the encrypted bundle may be uploaded as a workflow artifact.")
 
 
-def decrypt_bundle(source: Path, destination: Path) -> None:
+def decrypt_bundle(source: Path, destination: Path, show_password: bool = False) -> None:
     if not source.is_file():
         raise SystemExit(f"Encrypted bundle not found: {source}")
     blob = source.read_bytes()
     minimum = len(MAGIC) + SALT_BYTES + NONCE_BYTES + 16
     if len(blob) < minimum or blob[:4] != MAGIC:
         raise SystemExit("File is not a valid DFC encrypted signing bundle.")
-    password = getpass.getpass("Export password (input hidden): ")
+
+    if show_password:
+        print("WARNING: the password will be visible on screen while you type or paste.")
+        password = input("Export password (visible): ")
+    else:
+        password = getpass.getpass("Export password (input hidden): ")
+
     salt_start = len(MAGIC)
     salt = blob[salt_start:salt_start + SALT_BYTES]
     nonce_start = salt_start + SALT_BYTES
@@ -122,11 +128,16 @@ def main() -> None:
     decrypt = sub.add_parser("decrypt")
     decrypt.add_argument("bundle", type=Path)
     decrypt.add_argument("--output", type=Path, default=Path("android-signing-secrets.txt"))
+    decrypt.add_argument(
+        "--show-password",
+        action="store_true",
+        help="show the export password while typing or pasting (use only on a private screen)",
+    )
     args = parser.parse_args()
     if args.command == "create":
         create_bundle(args.output)
     else:
-        decrypt_bundle(args.bundle, args.output)
+        decrypt_bundle(args.bundle, args.output, show_password=args.show_password)
 
 
 if __name__ == "__main__":
