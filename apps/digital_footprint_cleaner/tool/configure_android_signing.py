@@ -31,12 +31,20 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
+def set_github_output(name: str, value: str) -> None:
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if output_path:
+        with open(output_path, "a", encoding="utf-8") as output:
+            output.write(f"{name}={value}\n")
+
+
 def configure() -> bool:
     values = {name: os.environ.get(name, "") for name in SECRET_NAMES}
     present = {name: bool(value) for name, value in values.items()}
 
     if not any(present.values()):
-        print("Android signing secrets are not configured; keeping CI debug signing.")
+        print("Android signing secrets are not configured; this run may validate compilation but must not publish an installable APK.")
+        set_github_output("stable_signing", "false")
         return False
     if not all(present.values()):
         missing = ", ".join(name for name, exists in present.items() if not exists)
@@ -158,6 +166,7 @@ def configure() -> bool:
 
     gradle_path.write_text(gradle, encoding="utf-8")
     print("Configured Android release signing from GitHub Actions secrets.")
+    set_github_output("stable_signing", "true")
     return True
 
 
