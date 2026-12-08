@@ -24,3 +24,8 @@ Thumbs.db
 # Android release signing material (never commit)
 apps/digital_footprint_cleaner/android/key.properties
 apps/digital_footprint_cleaner/android/app/upload-keystore.jks
+
+# Android signing bootstrap exports (keep encrypted bundle and local secrets out of Git)
+dist/
+android-signing-secrets.txt
+*.dfcenc
