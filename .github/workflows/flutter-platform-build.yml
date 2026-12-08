@@ -67,6 +67,7 @@ jobs:
         run: python tool/prepare_android_credential_manager_poc.py
 
       - name: Configure stable Android release signing
+        id: android_signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -96,9 +97,10 @@ jobs:
         run: flutter build apk --release --dart-define=GOOGLE_WEB_CLIENT_ID=772728557656-oukg3f8mpkmnvnu9prub6iu1vbcg7iiu.apps.googleusercontent.com
 
       - name: Upload Android release APK
+        if: steps.android_signing.outputs.stable_signing == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: digital-footprint-cleaner-android-apk
+          name: digital-footprint-cleaner-android-signed-apk
           path: apps/digital_footprint_cleaner/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 7
