@@ -84,6 +84,7 @@ def configure() -> bool:
     gradle = gradle_path.read_text(encoding="utf-8")
     if "signingConfigs" in gradle and "keystoreProperties" in gradle:
         print("Android release signing is already configured.")
+        set_github_output("stable_signing", "true")
         return True
 
     if gradle_path.name.endswith(".kts"):
