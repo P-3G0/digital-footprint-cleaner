@@ -15,6 +15,36 @@ class GmailAuthorizationGrant {
   final List<String> grantedScopes;
 }
 
+
+/// One sender-domain aggregate returned by the native metadata-only scan.
+class GmailSenderDomainAggregate {
+  const GmailSenderDomainAggregate({
+    required this.domain,
+    required this.messageCount,
+    this.latestMessageAt,
+  });
+
+  final String domain;
+  final int messageCount;
+  final DateTime? latestMessageAt;
+}
+
+/// Bounded Gmail scan result. No message identifiers or message content exist
+/// in this model or cross the platform channel.
+class GmailSenderMetadataScan {
+  const GmailSenderMetadataScan({
+    required this.authorizedEmail,
+    required this.scannedMessageCount,
+    required this.truncated,
+    required this.senderDomains,
+  });
+
+  final String authorizedEmail;
+  final int scannedMessageCount;
+  final bool truncated;
+  final List<GmailSenderDomainAggregate> senderDomains;
+}
+
 /// Android bridge for Google AuthorizationClient.
 /// This is intentionally separate from the identity-only OIDC provider.
 class AndroidGmailAuthorizationProvider {
@@ -38,6 +68,97 @@ class AndroidGmailAuthorizationProvider {
     await _channel.invokeMethod<void>(
       'revokeGoogleAccess',
       <String, Object>{'email': account},
+    );
+  }
+
+  Future<GmailSenderMetadataScan> scanSenderMetadata({
+    required String expectedEmail,
+    int maxMessages = 100,
+    int lookbackDays = 365,
+  }) async {
+    final email = expectedEmail.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      throw ArgumentError.value(
+        expectedEmail,
+        'expectedEmail',
+        'A verified email address is required.',
+      );
+    }
+    if (maxMessages < 1 || maxMessages > 100) {
+      throw ArgumentError.value(maxMessages, 'maxMessages', 'Must be 1..100.');
+    }
+    if (lookbackDays < 1 || lookbackDays > 365) {
+      throw ArgumentError.value(lookbackDays, 'lookbackDays', 'Must be 1..365.');
+    }
+
+    final response = await _channel.invokeMapMethod<String, Object?>(
+      'scanGmailSenderMetadata',
+      <String, Object>{
+        'expectedEmail': email,
+        'maxMessages': maxMessages,
+        'lookbackDays': lookbackDays,
+      },
+    );
+    if (response == null) {
+      throw PlatformException(
+        code: 'invalid_scan_response',
+        message: 'Gmail returned no scan result.',
+      );
+    }
+    final authorizedEmail = response['authorizedEmail'];
+    final scanned = response['scannedMessageCount'];
+    final truncated = response['truncated'];
+    final rawDomains = response['senderDomains'];
+    if (authorizedEmail is! String ||
+        authorizedEmail.trim().toLowerCase() != email.toLowerCase() ||
+        scanned is! int ||
+        scanned < 0 ||
+        scanned > maxMessages ||
+        truncated is! bool ||
+        rawDomains is! List) {
+      throw PlatformException(
+        code: 'invalid_scan_response',
+        message: 'Gmail returned an invalid scan result.',
+      );
+    }
+
+    final domains = <GmailSenderDomainAggregate>[];
+    for (final item in rawDomains) {
+      if (item is! Map) {
+        throw PlatformException(
+          code: 'invalid_scan_response',
+          message: 'Gmail returned invalid sender metadata.',
+        );
+      }
+      final domain = item['domain'];
+      final count = item['messageCount'];
+      final latest = item['latestMessageAtEpochMillis'];
+      if (domain is! String ||
+          domain.isEmpty ||
+          count is! int ||
+          count < 1 ||
+          (latest != null && latest is! int)) {
+        throw PlatformException(
+          code: 'invalid_scan_response',
+          message: 'Gmail returned invalid sender metadata.',
+        );
+      }
+      domains.add(
+        GmailSenderDomainAggregate(
+          domain: domain,
+          messageCount: count,
+          latestMessageAt: latest is int
+              ? DateTime.fromMillisecondsSinceEpoch(latest, isUtc: true)
+              : null,
+        ),
+      );
+    }
+
+    return GmailSenderMetadataScan(
+      authorizedEmail: authorizedEmail.trim(),
+      scannedMessageCount: scanned,
+      truncated: truncated,
+      senderDomains: List.unmodifiable(domains),
     );
   }
 
