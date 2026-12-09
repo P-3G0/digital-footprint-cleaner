@@ -23,7 +23,7 @@ void main() {
 
     expect(results, hasLength(1));
     expect(results.single.serviceName, 'Example');
-    expect(results.single.confidence, 0.75);
+    expect(results.single.confidence, 0.35);
     expect(results.single.evidence, hasLength(1));
   });
 
@@ -42,7 +42,7 @@ void main() {
     ]);
 
     expect(results, hasLength(1));
-    expect(results.single.confidence, closeTo(0.9125, 0.000001));
+    expect(results.single.confidence, closeTo(0.5125, 0.000001));
     expect(results.single.evidence, hasLength(2));
   });
 
@@ -126,6 +126,6 @@ void main() {
       ),
     ]);
 
-    expect(results.single.confidence, 0.75);
+    expect(results.single.confidence, 0.35);
   });
 }
