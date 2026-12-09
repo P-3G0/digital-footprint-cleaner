@@ -33,5 +33,10 @@ The Android proof of concept currently performs Google identity verification
 and a separate Gmail read-only consent check. It uses the Gmail access token
 only in the native layer to call the profile endpoint; the token is not returned
 to Dart or persisted. The secure credential-store abstraction is not wired into
-this flow. Gmail message listing, message retrieval, token refresh, and live
-account discovery are not implemented yet.
+this flow. A platform-independent `GmailScanCoordinator` now defines the
+bounded processing contract: at most 100 messages from the last 365 days, with
+only sender-domain aggregates passed into classification and local persistence.
+It rejects malformed aggregates and avoids duplicate service findings. This is
+currently domain logic covered by fake-provider tests; there is not yet a live
+Android Gmail message-listing/metadata provider, token refresh, or UI scan action.
+No mailbox scan is started by the app.
