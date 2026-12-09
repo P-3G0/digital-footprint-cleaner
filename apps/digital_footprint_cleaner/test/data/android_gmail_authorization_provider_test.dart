@@ -72,7 +72,7 @@ void main() {
     await expectLater(
       provider.scanSenderMetadata(
         expectedEmail: 'owner@example.com',
-        maxMessages: 101,
+        maxMessages: 501,
       ),
       throwsArgumentError,
     );
@@ -83,6 +83,30 @@ void main() {
       ),
       throwsArgumentError,
     );
+  });
+
+  test('accepts the expanded 500-message scan cap', () async {
+    MethodCall? capturedCall;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      capturedCall = call;
+      return <String, Object?>{
+        'authorizedEmail': 'owner@example.com',
+        'scannedMessageCount': 500,
+        'truncated': true,
+        'senderDomains': <Object>[],
+      };
+    });
+
+    final provider = AndroidGmailAuthorizationProvider(channel: channel);
+    final scan = await provider.scanSenderMetadata(
+      expectedEmail: 'owner@example.com',
+      maxMessages: 500,
+    );
+
+    expect(capturedCall?.arguments['maxMessages'], 500);
+    expect(scan?.scannedMessageCount, 500);
+    expect(scan?.truncated, isTrue);
   });
 
   test('rejects malformed native scan aggregate', () async {
