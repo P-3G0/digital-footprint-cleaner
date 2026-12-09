@@ -11,10 +11,16 @@ import 'package:flutter/material.dart' show MaterialApp, Scaffold, Scrollable;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 
+Future<void> _enterApp(WidgetTester tester, AccountFindingRepository repository) async {
+  await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
+  await tester.tap(find.text('Entra nell’app'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('shows dashboard and navigation destinations',
       (WidgetTester tester) async {
-    await tester.pumpWidget(DigitalFootprintCleanerApp(repository: createDemoAccountFindingRepository()));
+    await _enterApp(tester, createDemoAccountFindingRepository());
 
     expect(find.text('Panoramica'), findsNWidgets(2));
     expect(find.text('Account individuati'), findsOneWidget);
@@ -36,7 +42,7 @@ void main() {
 
   testWidgets('allows reviewing and changing account finding decisions',
       (WidgetTester tester) async {
-    await tester.pumpWidget(DigitalFootprintCleanerApp(repository: createDemoAccountFindingRepository()));
+    await _enterApp(tester, createDemoAccountFindingRepository());
 
     await tester.tap(find.text('Account').last);
     await tester.pumpAndSettle();
@@ -145,7 +151,7 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
+    await _enterApp(tester, repository);
     await tester.tap(find.text('Account').last);
     await tester.pumpAndSettle();
 
