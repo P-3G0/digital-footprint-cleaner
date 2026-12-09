@@ -17,6 +17,7 @@ class FakeGmailSenderMetadataScanner implements GmailSenderMetadataScanner {
     required String expectedEmail,
     required int maxMessages,
     required int lookbackDays,
+    GmailScanProgressCallback? onProgress,
   }) async {
     receivedEmail = expectedEmail;
     receivedMaxMessages = maxMessages;
