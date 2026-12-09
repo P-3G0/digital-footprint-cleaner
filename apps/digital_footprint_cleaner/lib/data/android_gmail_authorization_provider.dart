@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 /// The only Gmail scope requested by the Android authorization POC.
@@ -15,6 +17,19 @@ class GmailAuthorizationGrant {
   final List<String> grantedScopes;
 }
 
+
+/// Live metadata-only scan progress returned by the Android bridge.
+class GmailSenderMetadataProgress {
+  const GmailSenderMetadataProgress({
+    required this.scannedMessageCount,
+    required this.distinctSenderDomainCount,
+    this.estimatedMessageCount,
+  });
+
+  final int scannedMessageCount;
+  final int? estimatedMessageCount;
+  final int distinctSenderDomainCount;
+}
 
 /// One sender-domain aggregate returned by the native metadata-only scan.
 class GmailSenderDomainAggregate {
@@ -48,13 +63,20 @@ class GmailSenderMetadataScan {
 /// Android bridge for Google AuthorizationClient.
 /// This is intentionally separate from the identity-only OIDC provider.
 class AndroidGmailAuthorizationProvider {
-  AndroidGmailAuthorizationProvider({MethodChannel? channel})
-      : _channel = channel ??
+  AndroidGmailAuthorizationProvider({
+    MethodChannel? channel,
+    EventChannel? progressChannel,
+  })  : _channel = channel ??
             const MethodChannel(
               'digital_footprint_cleaner/google_identity',
+            ),
+        _progressChannel = progressChannel ??
+            const EventChannel(
+              'digital_footprint_cleaner/google_identity/scan_progress',
             );
 
   final MethodChannel _channel;
+  final EventChannel _progressChannel;
 
   Future<void> revokeAccess({required String email}) async {
     final account = email.trim();
@@ -75,6 +97,7 @@ class AndroidGmailAuthorizationProvider {
     required String expectedEmail,
     int maxMessages = 500,
     int lookbackDays = 365,
+    void Function(GmailSenderMetadataProgress progress)? onProgress,
   }) async {
     final email = expectedEmail.trim();
     if (email.isEmpty || !email.contains('@')) {
@@ -91,14 +114,43 @@ class AndroidGmailAuthorizationProvider {
       throw ArgumentError.value(lookbackDays, 'lookbackDays', 'Must be 1..365.');
     }
 
-    final response = await _channel.invokeMapMethod<String, Object?>(
-      'scanGmailSenderMetadata',
-      <String, Object>{
-        'expectedEmail': email,
-        'maxMessages': maxMessages,
-        'lookbackDays': lookbackDays,
-      },
-    );
+    StreamSubscription<dynamic>? progressSubscription;
+    if (onProgress != null) {
+      progressSubscription = _progressChannel.receiveBroadcastStream().listen(
+        (event) {
+          if (event is! Map) return;
+          final scanned = event['scannedMessageCount'];
+          final estimated = event['estimatedMessageCount'];
+          final domains = event['distinctSenderDomainCount'];
+          if (scanned is! int || domains is! int ||
+              (estimated != null && estimated is! int)) {
+            return;
+          }
+          onProgress(
+            GmailSenderMetadataProgress(
+              scannedMessageCount: scanned,
+              estimatedMessageCount: estimated is int ? estimated : null,
+              distinctSenderDomainCount: domains,
+            ),
+          );
+        },
+        onError: (_) {},
+      );
+    }
+
+    late final Map<String, Object?>? response;
+    try {
+      response = await _channel.invokeMapMethod<String, Object?>(
+        'scanGmailSenderMetadata',
+        <String, Object>{
+          'expectedEmail': email,
+          'maxMessages': maxMessages,
+          'lookbackDays': lookbackDays,
+        },
+      );
+    } finally {
+      await progressSubscription?.cancel();
+    }
     if (response == null) {
       throw PlatformException(
         code: 'invalid_scan_response',
