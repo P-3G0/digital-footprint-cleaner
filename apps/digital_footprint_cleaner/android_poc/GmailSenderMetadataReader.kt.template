@@ -180,7 +180,7 @@ internal class GmailSenderMetadataReader(
                 val retryable = status == HTTP_TOO_MANY_REQUESTS ||
                     status in 500..599 ||
                     (status == HttpURLConnection.HTTP_FORBIDDEN &&
-                        rawReason in RETRYABLE_ERROR_REASONS)
+                        rawReason != null && rawReason in RETRYABLE_ERROR_REASONS)
                 if (retryable && attempt < MAX_RETRY_ATTEMPTS) {
                     val retryAfter = connection.getHeaderField("Retry-After")
                         ?.trim()
