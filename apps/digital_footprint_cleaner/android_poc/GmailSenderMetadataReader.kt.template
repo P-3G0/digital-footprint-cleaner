@@ -152,7 +152,19 @@ internal class GmailSenderMetadataReader(
                 throw GmailMetadataRequestException(stage, null)
             }
             if (status != HttpURLConnection.HTTP_OK) {
-                throw GmailMetadataRequestException(stage, status)
+                val reason = try {
+                    connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use {
+                        val payload = JSONObject(it.readText())
+                        payload.optJSONObject("error")
+                            ?.optJSONArray("errors")
+                            ?.optJSONObject(0)
+                            ?.optString("reason")
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                val safeReason = reason?.takeIf { it in SAFE_ERROR_REASONS }
+                throw GmailMetadataRequestException(stage, status, safeReason)
             }
             return try {
                 connection.inputStream.bufferedReader(Charsets.UTF_8).use {
@@ -184,10 +196,20 @@ internal class GmailSenderMetadataReader(
         const val MESSAGES_URL =
             "https://gmail.googleapis.com/gmail/v1/users/me/messages"
         val EMAIL_REGEX = Regex("<([^<>\\s]+@[^<>\\s]+)>")
+        val SAFE_ERROR_REASONS = setOf(
+            "rateLimitExceeded",
+            "userRateLimitExceeded",
+            "quotaExceeded",
+            "dailyLimitExceeded",
+            "insufficientPermissions",
+            "accessNotConfigured",
+            "backendError",
+        )
     }
 }
 
 internal class GmailMetadataRequestException(
     val stage: String,
     val httpStatus: Int?,
+    val safeReason: String? = null,
 ) : Exception("Gmail metadata request failed.")
