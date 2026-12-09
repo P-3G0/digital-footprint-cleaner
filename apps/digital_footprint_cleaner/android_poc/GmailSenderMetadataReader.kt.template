@@ -1,0 +1,168 @@
+package __PACKAGE__
+
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+
+/**
+ * Bounded Gmail metadata reader. It requests only the From header and
+ * internalDate; message bodies, snippets, subjects and IDs never leave this
+ * native helper. The access token is supplied per invocation and is not kept.
+ */
+internal class GmailSenderMetadataReader(
+    private val connectionFactory: (URL) -> HttpURLConnection = {
+        it.openConnection() as HttpURLConnection
+    },
+) {
+    data class DomainAggregate(
+        val domain: String,
+        val messageCount: Int,
+        val latestMessageAtEpochMillis: Long?,
+    )
+
+    data class ScanBatch(
+        val scannedMessageCount: Int,
+        val senderDomains: List<DomainAggregate>,
+        val truncated: Boolean,
+    )
+
+    fun scan(
+        accessToken: String,
+        maxMessages: Int,
+        lookbackDays: Int,
+        nowEpochMillis: Long = System.currentTimeMillis(),
+    ): ScanBatch {
+        require(accessToken.isNotBlank()) { "A temporary Gmail access token is required." }
+        require(maxMessages in 1..100) { "The message limit must be between 1 and 100." }
+        require(lookbackDays in 1..365) { "The lookback must be between 1 and 365 days." }
+
+        val afterSeconds = (nowEpochMillis - lookbackDays * DAY_MILLIS) / 1000L
+        val query = "after:$afterSeconds"
+        val aggregates = linkedMapOf<String, MutableAggregate>()
+        var scanned = 0
+        var pageToken: String? = null
+        var hasMore = false
+
+        while (scanned < maxMessages) {
+            val pageSize = minOf(100, maxMessages - scanned)
+            val params = linkedMapOf(
+                "maxResults" to pageSize.toString(),
+                "q" to query,
+            )
+            if (!pageToken.isNullOrBlank()) params["pageToken"] = pageToken
+            val page = getJson(
+                buildUrl("$MESSAGES_URL?"+encodeQuery(params)),
+                accessToken,
+            )
+            val messages = page.optJSONArray("messages")
+            if (messages == null || messages.length() == 0) {
+                hasMore = false
+                break
+            }
+
+            for (index in 0 until messages.length()) {
+                if (scanned >= maxMessages) break
+                val id = messages.optJSONObject(index)?.optString("id").orEmpty()
+                if (id.isBlank()) continue
+                val metadataUrl = URL(
+                    "$MESSAGES_URL/${encode(id)}?format=metadata&metadataHeaders=From",
+                )
+                val metadata = getJson(metadataUrl, accessToken)
+                scanned++
+                val domain = extractSenderDomain(metadata)
+                if (domain != null) {
+                    val aggregate = aggregates.getOrPut(domain) { MutableAggregate() }
+                    aggregate.count++
+                    val internalDate = metadata.optString("internalDate")
+                        .toLongOrNull()
+                    if (internalDate != null &&
+                        (aggregate.latest == null || internalDate > aggregate.latest!!)
+                    ) {
+                        aggregate.latest = internalDate
+                    }
+                }
+            }
+
+            pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+            hasMore = pageToken != null
+            if (pageToken == null) break
+        }
+
+        return ScanBatch(
+            scannedMessageCount = scanned,
+            senderDomains = aggregates.map { (domain, value) ->
+                DomainAggregate(domain, value.count, value.latest)
+            },
+            truncated = hasMore,
+        )
+    }
+
+    private fun extractSenderDomain(message: JSONObject): String? {
+        val headers = message.optJSONObject("payload")?.optJSONArray("headers")
+            ?: return null
+        for (index in 0 until headers.length()) {
+            val header = headers.optJSONObject(index) ?: continue
+            if (!header.optString("name").equals("From", ignoreCase = true)) continue
+            val raw = header.optString("value")
+            val address = EMAIL_REGEX.find(raw)?.groupValues?.getOrNull(1)
+                ?: raw.trim().takeIf { it.count { char -> char == '@' } == 1 }
+                ?: continue
+            val domain = address.substringAfterLast('@').trim().trimEnd('>')
+                .lowercase(Locale.ROOT)
+            if (isValidDomain(domain)) return domain
+        }
+        return null
+    }
+
+    private fun isValidDomain(domain: String): Boolean {
+        if (domain.isBlank() || domain.length > 253) return false
+        val labels = domain.split('.')
+        return labels.size >= 2 && labels.all { label ->
+            label.length in 1..63 &&
+                label.first().isLetterOrDigit() &&
+                label.last().isLetterOrDigit() &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        }
+    }
+
+    private fun getJson(url: URL, accessToken: String): JSONObject {
+        val connection = connectionFactory(url)
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 15000
+            connection.setRequestProperty("Authorization", "Bearer $accessToken")
+            connection.setRequestProperty("Accept", "application/json")
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                throw IllegalStateException("Gmail metadata request failed.")
+            }
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                JSONObject(it.readText())
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun encodeQuery(values: Map<String, String>): String =
+        values.entries.joinToString("&") { (key, value) ->
+            "${encode(key)}=${encode(value)}"
+        }
+
+    private fun encode(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private class MutableAggregate {
+        var count: Int = 0
+        var latest: Long? = null
+    }
+
+    private companion object {
+        const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+        const val MESSAGES_URL =
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages"
+        val EMAIL_REGEX = Regex("<([^<>\\s]+@[^<>\\s]+)>")
+    }
+}
