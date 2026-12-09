@@ -99,7 +99,16 @@ jobs:
       - name: Report Android signing certificate fingerprints
         run: |
           BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
+          CERT_INFO="$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)"
+          printf '%s\\n' "$CERT_INFO"
+          if ! printf '%s\\n' "$CERT_INFO" | grep -q 'certificate SHA-1 digest:'; then
+            echo "ERROR: APK signing certificate fingerprint could not be verified."
+            exit 1
+          fi
+          if printf '%s\\n' "$CERT_INFO" | grep -q 'CN=Android Debug'; then
+            echo "ERROR: Release APK is still signed with the Android Debug certificate."
+            exit 1
+          fi
 
       - name: Upload Android release APK
         if: steps.android_signing.outputs.stable_signing == 'true'
