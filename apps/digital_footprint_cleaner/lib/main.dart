@@ -9,6 +9,10 @@ import 'data/google_identity_runtime.dart';
 import 'data/android_gmail_authorization_provider.dart';
 import 'data/google_oidc_id_token_verifier.dart';
 import 'domain/google_mailbox_linker.dart';
+import 'domain/account_classifier.dart';
+import 'domain/initial_service_catalog.dart';
+import 'domain/gmail_scan_coordinator.dart';
+import 'data/android_gmail_sender_metadata_scanner.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -91,6 +95,13 @@ class _HomeShellState extends State<HomeShell> {
   late final List<Widget> _pages;
   late final googleIdentityLinker = GoogleIdentityRuntime.createForCurrentPlatform();
   late final gmailAuthorization = GoogleIdentityRuntime.createGmailAuthorizationForCurrentPlatform();
+  late final GmailScanCoordinator? gmailScanCoordinator = gmailAuthorization == null
+      ? null
+      : GmailScanCoordinator(
+          scanner: AndroidGmailSenderMetadataScanner(gmailAuthorization!),
+          classifier: const AccountClassifier(catalog: initialServiceCatalog),
+          repository: widget.repository,
+        );
 
   @override
   void initState() {
@@ -111,6 +122,9 @@ class _HomeShellState extends State<HomeShell> {
         onRevokeGmail: gmailAuthorization == null
             ? null
             : (email) => gmailAuthorization!.revokeAccess(email: email),
+        onScanGmail: gmailScanCoordinator == null
+            ? null
+            : (email) => gmailScanCoordinator!.scan(verifiedEmail: email),
       ),
       const PrivacyPage(),
     ];
@@ -545,6 +559,7 @@ class ScanPage extends StatefulWidget {
     this.onDisconnect,
     this.onAuthorizeGmail,
     this.onRevokeGmail,
+    this.onScanGmail,
     super.key,
   });
 
@@ -553,6 +568,7 @@ class ScanPage extends StatefulWidget {
   final Future<void> Function()? onDisconnect;
   final Future<GmailAuthorizationGrant?> Function(String email)? onAuthorizeGmail;
   final Future<void> Function(String email)? onRevokeGmail;
+  final Future<GmailScanResult?> Function(String email)? onScanGmail;
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -565,6 +581,7 @@ class _ScanPageState extends State<ScanPage> {
   String? _message;
   bool _isError = false;
   GmailAuthorizationGrant? _gmailGrant;
+  GmailScanResult? _scanResult;
 
   @override
   void dispose() {
@@ -719,6 +736,51 @@ class _ScanPageState extends State<ScanPage> {
     }
   }
 
+  Future<void> _scanGmail() async {
+    final scan = widget.onScanGmail;
+    final identity = _identity;
+    if (scan == null || identity == null || _gmailGrant == null || _isBusy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Avviare la scansione Gmail?'),
+        content: const Text(
+          'La scansione esaminerà al massimo 100 messaggi ricevuti negli ultimi 365 giorni. '
+          'Verranno richiesti soltanto dominio del mittente e data del messaggio: '
+          'non saranno letti o salvati corpi, oggetti o indirizzi completi dei mittenti. '
+          'I risultati aggregati saranno salvati localmente su questo dispositivo. '
+          'Google potrebbe chiedere nuovamente il consenso.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Avvia scansione')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() { _isBusy = true; _message = 'Scansione Gmail in corso…'; _isError = false; _scanResult = null; });
+    try {
+      final result = await scan(identity.email);
+      if (!mounted) return;
+      setState(() {
+        _scanResult = result;
+        _message = result == null
+            ? 'Scansione annullata. Nessun risultato è stato salvato.'
+            : 'Scansione completata: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi servizi individuati.';
+        _isError = false;
+      });
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      const safeCodes = <String>{'invalid_arguments','already_in_progress','authorization_failed','authorization_unavailable','authorization_launch_failed','authorization_resolution_missing','authorization_state_missing','authorization_result_invalid','scope_not_granted','missing_access_token','account_mismatch','gmail_scan_failed'};
+      final code = safeCodes.contains(error.code) ? error.code : 'scan_error';
+      setState(() { _message = 'Scansione non completata (codice: $code). Nessun risultato parziale è stato salvato.'; _isError = true; });
+    } on Exception catch (_) {
+      if (!mounted) return;
+      setState(() { _message = 'Scansione non completata. Nessun risultato parziale è stato salvato.'; _isError = true; });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
   Future<void> _revokeGmailAccess() async {
     final revoke = widget.onRevokeGmail;
     final identity = _identity;
@@ -896,8 +958,8 @@ class _ScanPageState extends State<ScanPage> {
                       'gmail.readonly: l’app potrà leggere i messaggi e le '
                       'impostazioni Gmail. Non potrà inviare, modificare o '
                       'cancellare email. In questa fase verificheremo soltanto '
-                      'il consenso e l’indirizzo della casella: nessun messaggio '
-                      'verrà elencato o letto.',
+                      'il consenso e l’indirizzo della casella. La lettura dei '
+                      'metadati avverrà soltanto dopo una tua conferma esplicita.',
                     ),
                     const SizedBox(height: 12),
                     FilledButton.icon(
@@ -940,6 +1002,20 @@ class _ScanPageState extends State<ScanPage> {
                       'Il token non viene salvato: nessuna email è stata letta e la scansione non è stata avviata.',
                     ),
                     const SizedBox(height: 10),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      key: const Key('gmail-sender-scan-button'),
+                      onPressed: _isBusy || widget.onScanGmail == null ? null : _scanGmail,
+                      icon: const Icon(Icons.manage_search),
+                      label: const Text('Avvia scansione Gmail'),
+                    ),
+                    if (_scanResult != null) ...[
+                      const SizedBox(height: 12),
+                      Text('Messaggi analizzati: ${_scanResult!.scannedMessageCount}${_scanResult!.truncated ? ' (limite raggiunto)' : ''}'),
+                      Text('Nuovi servizi individuati: ${_scanResult!.newFindingsCount}'),
+                      for (final finding in _scanResult!.matchedFindings)
+                        ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.language), title: Text(finding.serviceName), subtitle: Text(finding.primaryDomain), trailing: Text('${(finding.confidence * 100).round()}%')),
+                    ],
                     OutlinedButton.icon(
                       key: const Key('gmail-revoke-access-button'),
                       onPressed: _isBusy || widget.onRevokeGmail == null
