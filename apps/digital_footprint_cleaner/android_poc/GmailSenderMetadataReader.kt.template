@@ -1,6 +1,7 @@
 package __PACKAGE__
 
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -145,12 +146,20 @@ internal class GmailSenderMetadataReader(
             connection.readTimeout = 15000
             connection.setRequestProperty("Authorization", "Bearer $accessToken")
             connection.setRequestProperty("Accept", "application/json")
-            val status = connection.responseCode
+            val status = try {
+                connection.responseCode
+            } catch (_: IOException) {
+                throw GmailMetadataRequestException(stage, null)
+            }
             if (status != HttpURLConnection.HTTP_OK) {
                 throw GmailMetadataRequestException(stage, status)
             }
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use {
-                JSONObject(it.readText())
+            return try {
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                    JSONObject(it.readText())
+                }
+            } catch (_: IOException) {
+                throw GmailMetadataRequestException(stage, null)
             }
         } finally {
             connection.disconnect()
