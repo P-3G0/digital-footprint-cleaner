@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import 'data/account_finding_repository.dart';
+import 'presentation/presentation_logo.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
 import 'domain/mailbox_identity.dart';
@@ -75,7 +78,118 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
         ),
         dividerColor: Color(0xFF263750),
       ),
-      home: HomeShell(repository: repository),
+      home: AppIntroPage(repository: repository),
+    );
+  }
+}
+
+class AppIntroPage extends StatefulWidget {
+  const AppIntroPage({required this.repository, super.key});
+
+  final AccountFindingRepository repository;
+
+  @override
+  State<AppIntroPage> createState() => _AppIntroPageState();
+}
+
+class _AppIntroPageState extends State<AppIntroPage> {
+  bool _entered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_entered) return HomeShell(repository: widget.repository);
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: Container(
+        width: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF070B16), Color(0xFF102746), Color(0xFF070B16)],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF111C30),
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(color: const Color(0xFF263750)),
+                        boxShadow: [
+                          BoxShadow(
+                            color: colors.primary.withValues(alpha: 0.12),
+                            blurRadius: 36,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: Image.memory(
+                        base64Decode(presentationLogoBase64),
+                        width: 190,
+                        height: 190,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => Icon(
+                          Icons.shield_moon_outlined,
+                          size: 120,
+                          color: colors.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 34),
+                    Text(
+                      'DIGITAL FOOTPRINT CLEANER',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Riprendi il controllo della tua identità digitale.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: const Color(0xFFB8D5F5),
+                      ),
+                    ),
+                    const SizedBox(height: 42),
+                    SizedBox(
+                      width: 240,
+                      child: FilledButton.icon(
+                        onPressed: () => setState(() => _entered = true),
+                        icon: const Icon(Icons.arrow_forward),
+                        label: const Text('Entra nell’app'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 17),
+                          backgroundColor: colors.primary,
+                          foregroundColor: const Color(0xFF07111F),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      'Privacy first · Analisi controllata · Dati locali',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: const Color(0xFF8EA8C8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
