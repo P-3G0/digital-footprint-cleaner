@@ -33,9 +33,10 @@ internal class GmailSenderMetadataReader(
         maxMessages: Int,
         lookbackDays: Int,
         nowEpochMillis: Long = System.currentTimeMillis(),
+        onProgress: (Int, Int?, Int) -> Unit = { _, _, _ -> },
     ): ScanBatch {
         require(accessToken.isNotBlank()) { "A temporary Gmail access token is required." }
-        require(maxMessages in 1..500) { "The message limit must be between 1 and 100." }
+        require(maxMessages in 1..500) { "The message limit must be between 1 and 500." }
         require(lookbackDays in 1..365) { "The lookback must be between 1 and 365 days." }
 
         val afterSeconds = (nowEpochMillis - lookbackDays * DAY_MILLIS) / 1000L
@@ -44,6 +45,7 @@ internal class GmailSenderMetadataReader(
         var scanned = 0
         var pageToken: String? = null
         var hasMore = false
+        var estimatedTotal: Int? = null
 
         while (scanned < maxMessages) {
             val pageSize = minOf(100, maxMessages - scanned)
@@ -56,7 +58,13 @@ internal class GmailSenderMetadataReader(
             val page = getJson(
                 URL("$MESSAGES_URL?${encodeQuery(params)}"),
                 accessToken,
+                "list",
             )
+            if (estimatedTotal == null) {
+                val estimate = page.optInt("resultSizeEstimate", 0)
+                estimatedTotal = estimate.takeIf { it > 0 }?.coerceAtMost(maxMessages)
+                onProgress(scanned, estimatedTotal, aggregates.size)
+            }
             val messages = page.optJSONArray("messages")
             if (messages == null || messages.length() == 0) {
                 hasMore = false
@@ -70,7 +78,7 @@ internal class GmailSenderMetadataReader(
                 val metadataUrl = URL(
                     "$MESSAGES_URL/${encode(id)}?format=metadata&metadataHeaders=From",
                 )
-                val metadata = getJson(metadataUrl, accessToken)
+                val metadata = getJson(metadataUrl, accessToken, "message_metadata")
                 scanned++
                 val domain = extractSenderDomain(metadata)
                 if (domain != null) {
@@ -84,6 +92,7 @@ internal class GmailSenderMetadataReader(
                         aggregate.latest = internalDate
                     }
                 }
+                onProgress(scanned, estimatedTotal, aggregates.size)
             }
 
             pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
@@ -128,7 +137,7 @@ internal class GmailSenderMetadataReader(
         }
     }
 
-    private fun getJson(url: URL, accessToken: String): JSONObject {
+    private fun getJson(url: URL, accessToken: String, stage: String): JSONObject {
         val connection = connectionFactory(url)
         try {
             connection.requestMethod = "GET"
@@ -136,8 +145,9 @@ internal class GmailSenderMetadataReader(
             connection.readTimeout = 15000
             connection.setRequestProperty("Authorization", "Bearer $accessToken")
             connection.setRequestProperty("Accept", "application/json")
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                throw IllegalStateException("Gmail metadata request failed.")
+            val status = connection.responseCode
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw GmailMetadataRequestException(stage, status)
             }
             return connection.inputStream.bufferedReader(Charsets.UTF_8).use {
                 JSONObject(it.readText())
@@ -167,3 +177,8 @@ internal class GmailSenderMetadataReader(
         val EMAIL_REGEX = Regex("<([^<>\\s]+@[^<>\\s]+)>")
     }
 }
+
+internal class GmailMetadataRequestException(
+    val stage: String,
+    val httpStatus: Int?,
+) : Exception("Gmail metadata request failed.")
