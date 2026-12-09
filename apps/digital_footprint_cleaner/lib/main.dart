@@ -1,17 +1,5 @@
 import 'dart:convert';
 
-class _DfcPalette {
-  static const nightBlue = Color(0xFF101A35);
-  static const blue = Color(0xFF263B70);
-  static const deepViolet = Color(0xFF5545A8);
-  static const violet = Color(0xFF8065D9);
-  static const lavender = Color(0xFFA9A1FF);
-  static const iceBlue = Color(0xFF76C9F5);
-  static const paleLavender = Color(0xFFD4D9FF);
-  static const nearWhite = Color(0xFFF0F2FF);
-}
-
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
@@ -28,6 +16,19 @@ import 'domain/account_classifier.dart';
 import 'domain/initial_service_catalog.dart';
 import 'domain/gmail_scan_coordinator.dart';
 import 'data/android_gmail_sender_metadata_scanner.dart';
+
+class _DfcPalette {
+  static const nightBlue = Color(0xFF101A35);
+  static const blue = Color(0xFF263B70);
+  static const deepViolet = Color(0xFF5545A8);
+  static const violet = Color(0xFF8065D9);
+  static const lavender = Color(0xFFA9A1FF);
+  static const iceBlue = Color(0xFF76C9F5);
+  static const paleLavender = Color(0xFFD4D9FF);
+  static const nearWhite = Color(0xFFF0F2FF);
+}
+
+
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
