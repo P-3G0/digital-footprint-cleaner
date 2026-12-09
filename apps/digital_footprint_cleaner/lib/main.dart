@@ -1,5 +1,17 @@
 import 'dart:convert';
 
+class _DfcPalette {
+  static const nightBlue = Color(0xFF101A35);
+  static const blue = Color(0xFF263B70);
+  static const deepViolet = Color(0xFF5545A8);
+  static const violet = Color(0xFF8065D9);
+  static const lavender = Color(0xFFA9A1FF);
+  static const iceBlue = Color(0xFF76C9F5);
+  static const paleLavender = Color(0xFFD4D9FF);
+  static const nearWhite = Color(0xFFF0F2FF);
+}
+
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
@@ -44,39 +56,39 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
         brightness: Brightness.dark,
         colorScheme: const ColorScheme(
           brightness: Brightness.dark,
-          primary: Color(0xFF60A5FA),
-          onPrimary: Color(0xFF07111F),
-          secondary: Color(0xFF38BDF8),
-          onSecondary: Color(0xFF06131D),
-          tertiary: Color(0xFFEF476F),
-          onTertiary: Color(0xFF240710),
-          error: Color(0xFFFF647C),
-          onError: Color(0xFF2A0710),
-          surface: Color(0xFF111C30),
-          onSurface: Color(0xFFE6F0FF),
+          primary: _DfcPalette.violet,
+          onPrimary: _DfcPalette.nearWhite,
+          secondary: _DfcPalette.iceBlue,
+          onSecondary: _DfcPalette.nightBlue,
+          tertiary: _DfcPalette.lavender,
+          onTertiary: _DfcPalette.nightBlue,
+          error: _DfcPalette.paleLavender,
+          onError: _DfcPalette.nightBlue,
+          surface: _DfcPalette.blue,
+          onSurface: _DfcPalette.nearWhite,
         ),
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFF070B16),
+        scaffoldBackgroundColor: _DfcPalette.nightBlue,
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0B1424),
-          foregroundColor: Color(0xFFE6F0FF),
+          backgroundColor: _DfcPalette.nightBlue,
+          foregroundColor: _DfcPalette.nearWhite,
           elevation: 0,
         ),
         navigationBarTheme: const NavigationBarThemeData(
-          backgroundColor: Color(0xFF0B1424),
-          indicatorColor: Color(0xFF1E3A5F),
+          backgroundColor: _DfcPalette.nightBlue,
+          indicatorColor: _DfcPalette.deepViolet,
         ),
         navigationRailTheme: const NavigationRailThemeData(
-          backgroundColor: Color(0xFF0B1424),
-          indicatorColor: Color(0xFF1E3A5F),
+          backgroundColor: _DfcPalette.nightBlue,
+          indicatorColor: _DfcPalette.deepViolet,
         ),
         cardTheme: const CardThemeData(
-          color: Color(0xFF111C30),
+          color: _DfcPalette.blue,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           margin: EdgeInsets.zero,
         ),
-        dividerColor: Color(0xFF263750),
+        dividerColor: _DfcPalette.deepViolet,
       ),
       home: AppIntroPage(repository: repository),
     );
@@ -106,7 +118,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF070B16), Color(0xFF102746), Color(0xFF070B16)],
+            colors: [_DfcPalette.nightBlue, _DfcPalette.blue, _DfcPalette.nightBlue],
           ),
         ),
         child: SafeArea(
@@ -121,9 +133,9 @@ class _AppIntroPageState extends State<AppIntroPage> {
                     Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF111C30),
+                        color: _DfcPalette.blue,
                         borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: const Color(0xFF263750)),
+                        border: Border.all(color: _DfcPalette.deepViolet),
                         boxShadow: [
                           BoxShadow(
                             color: colors.primary.withValues(alpha: 0.12),
@@ -158,7 +170,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                       'Riprendi il controllo della tua identità digitale.',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: const Color(0xFFB8D5F5),
+                        color: _DfcPalette.paleLavender,
                       ),
                     ),
                     const SizedBox(height: 42),
@@ -171,7 +183,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                         style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 17),
                           backgroundColor: colors.primary,
-                          foregroundColor: const Color(0xFF07111F),
+                          foregroundColor: _DfcPalette.nightBlue,
                         ),
                       ),
                     ),
@@ -180,7 +192,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                       'Privacy first · Analisi controllata · Dati locali',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: const Color(0xFF8EA8C8),
+                        color: _DfcPalette.lavender,
                       ),
                     ),
                   ],
@@ -279,7 +291,7 @@ class _HomeShellState extends State<HomeShell> {
                 Text(_titles[_selectedIndex]),
               ],
             ),
-            backgroundColor: const Color(0xFF0B1424),
+            backgroundColor: _DfcPalette.nightBlue,
           ),
           body: Row(
             children: [
@@ -630,9 +642,9 @@ class _AccountFindingCard extends StatelessWidget {
       FindingStatus.dismissed => 'Escluso',
     };
     final statusColor = switch (finding.status) {
-      FindingStatus.needsReview => Colors.orange,
-      FindingStatus.confirmed => Colors.green,
-      FindingStatus.dismissed => Colors.grey,
+      FindingStatus.needsReview => _DfcPalette.lavender,
+      FindingStatus.confirmed => _DfcPalette.iceBlue,
+      FindingStatus.dismissed => _DfcPalette.paleLavender,
     };
 
     return Card(
@@ -1151,7 +1163,7 @@ class _ScanPageState extends State<ScanPage> {
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.verified, color: Colors.green),
+                        Icon(Icons.verified, color: _DfcPalette.iceBlue),
                         SizedBox(width: 8),
                         Text('Consenso Gmail verificato'),
                       ],
@@ -1207,7 +1219,7 @@ class _ScanPageState extends State<ScanPage> {
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.verified, color: Colors.green),
+                      Icon(Icons.verified, color: _DfcPalette.iceBlue),
                       SizedBox(width: 8),
                       Text('Identità verificata'),
                     ],
