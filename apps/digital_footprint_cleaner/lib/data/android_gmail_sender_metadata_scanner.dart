@@ -1,0 +1,37 @@
+import 'android_gmail_authorization_provider.dart';
+import '../domain/gmail_scan_coordinator.dart' as scan;
+
+/// Adapts the native Android reader to the domain scan boundary.
+/// A cancelled Google consent returns null and is propagated unchanged.
+class AndroidGmailSenderMetadataScanner implements scan.GmailSenderMetadataScanner {
+  AndroidGmailSenderMetadataScanner(this._provider);
+
+  final AndroidGmailAuthorizationProvider _provider;
+
+  @override
+  Future<scan.GmailSenderScanBatch?> scanSenderDomains({
+    required String expectedEmail,
+    required int maxMessages,
+    required int lookbackDays,
+  }) async {
+    final result = await _provider.scanSenderMetadata(
+      expectedEmail: expectedEmail,
+      maxMessages: maxMessages,
+      lookbackDays: lookbackDays,
+    );
+    if (result == null) return null;
+    return scan.GmailSenderScanBatch(
+      scannedMessageCount: result.scannedMessageCount,
+      truncated: result.truncated,
+      senderDomains: result.senderDomains
+          .map(
+            (item) => scan.GmailSenderDomainAggregate(
+              domain: item.domain,
+              messageCount: item.messageCount,
+              latestMessageAt: item.latestMessageAt,
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+}
