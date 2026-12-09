@@ -97,12 +97,21 @@ class GmailScanCoordinator {
     }
 
     final evidence = <AccountEvidence>[];
+    final observedDomains = <String>{};
+    var aggregatedMessageCount = 0;
     for (final aggregate in batch.senderDomains) {
       final domain = _normalizeDomain(aggregate.domain);
       if (domain == null ||
           aggregate.messageCount < 1 ||
           aggregate.messageCount > batch.scannedMessageCount) {
         throw StateError('The Gmail scanner returned an invalid domain aggregate.');
+      }
+      if (!observedDomains.add(domain)) {
+        throw StateError('The Gmail scanner returned a duplicate domain aggregate.');
+      }
+      aggregatedMessageCount += aggregate.messageCount;
+      if (aggregatedMessageCount > batch.scannedMessageCount) {
+        throw StateError('The Gmail scanner returned inconsistent aggregate counts.');
       }
       evidence.add(
         AccountEvidence(
