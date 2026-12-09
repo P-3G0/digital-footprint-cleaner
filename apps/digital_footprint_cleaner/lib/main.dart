@@ -133,7 +133,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                         ],
                       ),
                       child: Image.memory(
-                        base64Decode(presentationLogoBase64),
+                        base64Decode(presentationLogoBase64.replaceAll(RegExp(r'\s'), '')),
                         width: 190,
                         height: 190,
                         fit: BoxFit.contain,
