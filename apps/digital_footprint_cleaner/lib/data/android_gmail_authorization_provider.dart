@@ -73,7 +73,7 @@ class AndroidGmailAuthorizationProvider {
 
   Future<GmailSenderMetadataScan?> scanSenderMetadata({
     required String expectedEmail,
-    int maxMessages = 100,
+    int maxMessages = 500,
     int lookbackDays = 365,
   }) async {
     final email = expectedEmail.trim();
@@ -84,8 +84,8 @@ class AndroidGmailAuthorizationProvider {
         'A verified email address is required.',
       );
     }
-    if (maxMessages < 1 || maxMessages > 100) {
-      throw ArgumentError.value(maxMessages, 'maxMessages', 'Must be 1..100.');
+    if (maxMessages < 1 || maxMessages > 500) {
+      throw ArgumentError.value(maxMessages, 'maxMessages', 'Must be 1..500.');
     }
     if (lookbackDays < 1 || lookbackDays > 365) {
       throw ArgumentError.value(lookbackDays, 'lookbackDays', 'Must be 1..365.');
