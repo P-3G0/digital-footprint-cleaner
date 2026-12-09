@@ -12,6 +12,87 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  test('requests bounded native scan and returns only sender aggregates', () async {
+    MethodCall? capturedCall;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      capturedCall = call;
+      return <String, Object?>{
+        'authorizedEmail': 'owner@example.com',
+        'scannedMessageCount': 2,
+        'truncated': false,
+        'senderDomains': <Object>[
+          <String, Object?>{
+            'domain': 'example.org',
+            'messageCount': 2,
+            'latestMessageAtEpochMillis': 1796812800000,
+          },
+        ],
+      };
+    });
+
+    final provider = AndroidGmailAuthorizationProvider(channel: channel);
+    final scan = await provider.scanSenderMetadata(
+      expectedEmail: 'owner@example.com',
+      maxMessages: 20,
+      lookbackDays: 90,
+    );
+
+    expect(capturedCall?.method, 'scanGmailSenderMetadata');
+    expect(capturedCall?.arguments, {
+      'expectedEmail': 'owner@example.com',
+      'maxMessages': 20,
+      'lookbackDays': 90,
+    });
+    expect(scan.scannedMessageCount, 2);
+    expect(scan.senderDomains.single.domain, 'example.org');
+    expect(scan.senderDomains.single.messageCount, 2);
+    expect(scan.senderDomains.single.latestMessageAt, isNotNull);
+  });
+
+  test('rejects scan bounds outside privacy limits before native call', () async {
+    final provider = AndroidGmailAuthorizationProvider(channel: channel);
+    await expectLater(
+      provider.scanSenderMetadata(
+        expectedEmail: 'owner@example.com',
+        maxMessages: 101,
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      provider.scanSenderMetadata(
+        expectedEmail: 'owner@example.com',
+        lookbackDays: 366,
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('rejects malformed native scan aggregate', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => <String, Object?>{
+              'authorizedEmail': 'owner@example.com',
+              'scannedMessageCount': 1,
+              'truncated': false,
+              'senderDomains': <Object>[
+                <String, Object?>{
+                  'domain': '',
+                  'messageCount': 1,
+                },
+              ],
+            });
+
+    final provider = AndroidGmailAuthorizationProvider(channel: channel);
+    await expectLater(
+      provider.scanSenderMetadata(expectedEmail: 'owner@example.com'),
+      throwsA(isA<PlatformException>().having(
+        (error) => error.code,
+        'code',
+        'invalid_scan_response',
+      )),
+    );
+  });
+
   test('requests only the native read-only authorization operation', () async {
     MethodCall? capturedCall;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
