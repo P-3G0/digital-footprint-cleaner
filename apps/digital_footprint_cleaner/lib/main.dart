@@ -34,12 +34,42 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
       title: 'Digital Footprint Cleaner',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2563EB),
-          brightness: Brightness.light,
+        brightness: Brightness.dark,
+        colorScheme: const ColorScheme(
+          brightness: Brightness.dark,
+          primary: Color(0xFF60A5FA),
+          onPrimary: Color(0xFF07111F),
+          secondary: Color(0xFF38BDF8),
+          onSecondary: Color(0xFF06131D),
+          tertiary: Color(0xFFEF476F),
+          onTertiary: Color(0xFF240710),
+          error: Color(0xFFFF647C),
+          onError: Color(0xFF2A0710),
+          surface: Color(0xFF111C30),
+          onSurface: Color(0xFFE6F0FF),
         ),
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF7F8FC),
+        scaffoldBackgroundColor: const Color(0xFF070B16),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF0B1424),
+          foregroundColor: Color(0xFFE6F0FF),
+          elevation: 0,
+        ),
+        navigationBarTheme: const NavigationBarThemeData(
+          backgroundColor: Color(0xFF0B1424),
+          indicatorColor: Color(0xFF1E3A5F),
+        ),
+        navigationRailTheme: const NavigationRailThemeData(
+          backgroundColor: Color(0xFF0B1424),
+          indicatorColor: Color(0xFF1E3A5F),
+        ),
+        cardTheme: const CardThemeData(
+          color: Color(0xFF111C30),
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          margin: EdgeInsets.zero,
+        ),
+        dividerColor: Color(0xFF263750),
       ),
       home: HomeShell(repository: repository),
     );
@@ -107,7 +137,7 @@ class _HomeShellState extends State<HomeShell> {
                 Text(_titles[_selectedIndex]),
               ],
             ),
-            backgroundColor: Colors.white,
+            backgroundColor: const Color(0xFF0B1424),
           ),
           body: Row(
             children: [
