@@ -7,13 +7,13 @@ import 'package:digital_footprint_cleaner/domain/service_definition.dart';
 class FakeGmailSenderMetadataScanner implements GmailSenderMetadataScanner {
   FakeGmailSenderMetadataScanner(this.batch);
 
-  final GmailSenderScanBatch batch;
+  final GmailSenderScanBatch? batch;
   String? receivedEmail;
   int? receivedMaxMessages;
   int? receivedLookbackDays;
 
   @override
-  Future<GmailSenderScanBatch> scanSenderDomains({
+  Future<GmailSenderScanBatch?> scanSenderDomains({
     required String expectedEmail,
     required int maxMessages,
     required int lookbackDays,
@@ -103,6 +103,18 @@ void main() {
     expect(await repository.getAll(), hasLength(1));
   });
 
+  test('consent cancellation does not persist findings', () async {
+    final scanner = FakeGmailSenderMetadataScanner(null);
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: repository,
+    );
+    final result = await coordinator.scan(verifiedEmail: 'owner@example.test');
+    expect(result, isNull);
+    expect(await repository.getAll(), isEmpty);
+  });
   test('rejects invalid mailbox before contacting the scanner', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       const GmailSenderScanBatch(scannedMessageCount: 0, senderDomains: []),
@@ -162,7 +174,8 @@ void main() {
 
     final result = await coordinator.scan(verifiedEmail: 'owner@example.test');
 
-    expect(result.truncated, isTrue);
+    expect(result, isNotNull);
+    expect(result!.truncated, isTrue);
     expect(result.matchedFindings, isEmpty);
   });
 }
