@@ -632,7 +632,8 @@ class MainActivity : FlutterActivity() {
                                         if (status == null) {
                                             "gmail_scan_${error.stage}_network_error"
                                         } else {
-                                            "gmail_scan_${error.stage}_http_$status"
+                                            val reasonSuffix = error.safeReason?.let { "_$it" } ?: ""
+                                            "gmail_scan_${error.stage}_http_$status$reasonSuffix"
                                         }
                                     }
                                     else -> "gmail_scan_unexpected_error"
