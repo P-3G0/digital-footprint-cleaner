@@ -271,9 +271,9 @@ class DashboardPage extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
                 const Text(
-                  'La verifica dell’identità Google e il consenso Gmail sono già '
-                  'separati dalla scansione. La lettura dei messaggi non è '
-                  'ancora implementata: nessuna email viene letta.',
+                  'La verifica dell’identità Google e il consenso Gmail sono '
+                  'separati dalla scansione. La scansione dei soli metadati '
+                  'è limitata e si avvia esclusivamente con una conferma esplicita.',
                 ),
                 const SizedBox(height: 16),
                 const Row(
@@ -418,7 +418,7 @@ class _AccountsPageState extends State<AccountsPage> {
             ),
           ),
         const SizedBox(height: 6),
-        const Text('I risultati sono salvati localmente su questo dispositivo. Il consenso Gmail può essere già stato concesso; la scansione dei messaggi non è ancora disponibile.'),
+        const Text('I risultati sono salvati localmente su questo dispositivo. La scansione Gmail è disponibile dalla sezione Scansione, dopo verifica dell’identità, consenso separato e conferma esplicita.'),
         const SizedBox(height: 16),
         TextField(
           key: const Key('account-search-field'),
