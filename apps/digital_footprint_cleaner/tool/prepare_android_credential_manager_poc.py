@@ -8,7 +8,7 @@ import sys
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 ANDROID = APP_ROOT / "android"
-SOURCE = APP_ROOT / "android_poc" / "MainActivity.kt.template"
+SOURCE = APP_ROOT / "android_poc" / "MainActivity.kt.template"\nGMAIL_READER_SOURCE = APP_ROOT / "android_poc" / "GmailSenderMetadataReader.kt.template"
 
 DEPENDENCIES = (
     "androidx.credentials:credentials:1.6.0",
