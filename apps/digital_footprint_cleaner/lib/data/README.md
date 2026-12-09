@@ -29,5 +29,9 @@ Drift WASM and worker assets are configured and browser persistence is tested.
 The constructor accepting a custom executor remains available for isolated
 tests.
 
-Gmail credentials are handled separately by the secure credential-store
-abstraction; OAuth, token refresh, and account linking are not implemented yet.
+The Android proof of concept currently performs Google identity verification
+and a separate Gmail read-only consent check. It uses the Gmail access token
+only in the native layer to call the profile endpoint; the token is not returned
+to Dart or persisted. The secure credential-store abstraction is not wired into
+this flow. Gmail message listing, message retrieval, token refresh, and live
+account discovery are not implemented yet.
