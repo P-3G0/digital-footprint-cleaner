@@ -66,7 +66,7 @@ class GmailScanCoordinator {
         _classifier = classifier,
         _repository = repository;
 
-  static const int maxMessagesPerScan = 100;
+  static const int maxMessagesPerScan = 500;
   static const int lookbackDays = 365;
 
   final GmailSenderMetadataScanner _scanner;
