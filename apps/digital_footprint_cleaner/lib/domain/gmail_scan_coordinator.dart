@@ -33,7 +33,7 @@ class GmailSenderScanBatch {
 /// Platform boundary. Implementations must request Gmail read-only access
 /// and return only sender-domain aggregates.
 abstract interface class GmailSenderMetadataScanner {
-  Future<GmailSenderScanBatch> scanSenderDomains({
+  Future<GmailSenderScanBatch?> scanSenderDomains({
     required String expectedEmail,
     required int maxMessages,
     required int lookbackDays,
@@ -56,8 +56,7 @@ class GmailScanResult {
 
 /// Coordinates an explicitly invoked, bounded metadata-only scan.
 ///
-/// This class is not wired to the UI or a live Gmail provider yet. It is
-/// deliberately invoked by a future explicit user action, never on startup.
+/// Invoke only from an explicit user action, never on startup or in background.
 class GmailScanCoordinator {
   GmailScanCoordinator({
     required GmailSenderMetadataScanner scanner,
@@ -74,7 +73,7 @@ class GmailScanCoordinator {
   final AccountClassifier _classifier;
   final AccountFindingRepository _repository;
 
-  Future<GmailScanResult> scan({required String verifiedEmail}) async {
+  Future<GmailScanResult?> scan({required String verifiedEmail}) async {
     final email = verifiedEmail.trim();
     if (!_isValidEmailShape(email)) {
       throw ArgumentError.value(
@@ -89,6 +88,8 @@ class GmailScanCoordinator {
       maxMessages: maxMessagesPerScan,
       lookbackDays: lookbackDays,
     );
+
+    if (batch == null) return null;
 
     if (batch.scannedMessageCount < 0 ||
         batch.scannedMessageCount > maxMessagesPerScan) {
