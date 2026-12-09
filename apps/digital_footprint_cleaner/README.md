@@ -14,8 +14,8 @@ separate from the existing Python/Windows prototype in `app/`.
 - A secure-storage adapter and Gmail credential-store abstraction are in place.
 - No real email data is loaded.
 - Android Google identity-only OIDC flow has passed manual testing on a physical device using the stable CI release-signing certificate. Sign-in, Google access revocation, and local disconnect were confirmed.
-- Android Gmail read-only authorization is implemented behind a separate explicit user action. It requests only `gmail.readonly`, checks the granted scope and the authorized mailbox via the Gmail profile endpoint, and does not list or read messages. On the stable-signed APK, Gmail consent and revocation were manually checked on a physical device. A fresh Gmail consent after revocation has not yet been confirmed. No mailbox messages have been read and no scan has been started.
-- Gmail message scanning and classification from live messages are not implemented.
+- Android Gmail read-only authorization and a bounded metadata-only scan are implemented as separate explicit user actions. The scan is capped at 500 messages from the last 365 days and covers Inbox, archived mail, user labels, Spam, and Trash. It reads only the `From` header and message date, aggregates sender domains, and does not return or persist message bodies, subjects, message IDs, or full sender addresses. It never runs at startup or in the background.
+- On the stable-signed APK, Gmail consent and revocation were manually checked on a physical device. A fresh Gmail consent after revocation has not yet been confirmed. The expanded 500-message scan has not yet been manually tested on a device; no live mailbox scan has been performed.
 - The backend is not called by the Flutter client.
 
 ## Android Credential Manager proof of concept
@@ -28,8 +28,8 @@ generated platform files are not committed. The isolated Kotlin bridge lives in
 The bridge:
 - accepts a per-attempt nonce and the configured Web OAuth client ID;
 - requests a Google ID token through Android Credential Manager;
-- does not request Gmail scopes;
-- does not persist or log the token and does not send it to the backend;
+- does not request Gmail scopes during identity authentication (Gmail uses a separate authorization method);
+- does not persist or log the identity token and does not send it to the backend;
 - returns the opaque token to the Dart identity verifier in memory;
 - exposes Credential Manager session clearing for sign-out.
 
@@ -38,10 +38,9 @@ identity-only OIDC flow has passed a manual test on a physical Android device
 using the stable CI release-signing certificate, including sign-in, Google access
 revocation, and local disconnect. The separate Gmail authorization flow has
 passed manual checks for consent and revocation on that release-signed APK.
-A fresh Gmail consent after revocation has not yet been confirmed. These checks
-validate authorization only: no mailbox messages have been read and no scan has
-been started. CI compilation alone does not prove that Google sign-in works on
-a physical device.
+A fresh Gmail consent after revocation has not yet been confirmed. These checks validate authorization only. The bounded metadata scan is implemented
+but still requires a manual test on a physical device. CI compilation alone does
+not prove that Google sign-in, Gmail consent, or scanning works on a physical device.
 
 The POC uses stable Credential Manager 1.6.0 and Google ID 1.2.1 dependencies.
 No SDK is approved for production by this change.
@@ -73,8 +72,9 @@ not approved for production until separately reviewed and tested. Android backup
 configuration and native platform packaging requirements must also be validated
 before release.
 
-The credential-store abstraction does not implement Gmail authorization or
-scanning yet.
+The Gmail metadata scan is currently an Android proof of concept; Windows and Web
+Gmail providers are not implemented. Do not treat the feature as production-ready
+until device testing, privacy review, and platform-specific implementation are complete.
 
 ## Android CI release signing
 
