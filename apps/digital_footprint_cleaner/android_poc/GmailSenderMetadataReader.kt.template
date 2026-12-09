@@ -110,110 +110,145 @@ internal class GmailSenderMetadataReader(
 
     private fun getMetadataBatch(ids: List<String>, accessToken: String): List<JSONObject> {
         val results = mutableListOf<JSONObject>()
+        // Deliberately serialize batches (one in flight). Gmail already receives
+        // up to 10 metadata subrequests per HTTP call; parallel batches would
+        // increase quota pressure while rateLimitExceeded is being mitigated.
         ids.chunked(BATCH_SIZE).forEach { chunk ->
-            val boundary = "dfc_batch_${System.nanoTime()}"
-            val body = buildString {
-                chunk.forEachIndexed { index, id ->
-                    append("--").append(boundary).append("\r\n")
-                    append("Content-Type: application/http\r\n")
-                    append("Content-ID: <item-").append(index).append(">\r\n\r\n")
-                    append("GET /gmail/v1/users/me/messages/").append(encode(id))
-                    append("?format=metadata&metadataHeaders=From HTTP/1.1\r\n")
-                    append("Accept: application/json\r\n\r\n")
-                }
-                append("--").append(boundary).append("--\r\n")
-            }
-            val connection = connectionFactory(URL(BATCH_URL))
-            try {
-                connection.requestMethod = "POST"
-                connection.doOutput = true
-                connection.connectTimeout = 15000
-                connection.readTimeout = 30000
-                connection.setRequestProperty("Authorization", "Bearer $accessToken")
-                connection.setRequestProperty("Content-Type", "multipart/mixed; boundary=$boundary")
-                connection.setRequestProperty("Accept", "multipart/mixed")
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                val status = connection.responseCode
-                if (status != HttpURLConnection.HTTP_OK) {
-                    val errorPayload = try {
-                        connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use {
-                            JSONObject(it.readText())
-                        }
-                    } catch (_: Exception) { null }
-                    val reason = errorPayload?.optJSONObject("error")
-                        ?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason")
-                        ?.takeIf { it in SAFE_ERROR_REASONS }
-                    throw GmailMetadataRequestException("message_metadata", status, reason)
-                }
-                val contentType = connection.contentType.orEmpty()
-                val responseBoundary = Regex("boundary=\"?([^;\" ]+)")
-                    .find(contentType)?.groupValues?.getOrNull(1)
-                    ?: throw GmailMetadataRequestException("message_metadata", null)
-                val responseText = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
-                    it.readText()
-                }
+            var attempt = 0
+            while (true) {
+                var retryDelayMillis: Long? = null
                 val parsed = mutableMapOf<Int, JSONObject>()
-                responseText.split("--$responseBoundary").forEach { part ->
-                    val contentId = Regex("(?im)^Content-ID:\\s*<response-item-(\\d+)>")
-                        .find(part)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                        ?: Regex("(?im)^Content-ID:\\s*<item-(\\d+)>")
-                            .find(part)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                        ?: return@forEach
-                    val httpStart = part.indexOf("HTTP/1.")
-                    if (httpStart < 0) throw GmailMetadataRequestException("message_metadata", null)
-                    val headerEnd = part.indexOf("\r\n\r\n", httpStart)
-                    if (headerEnd < 0) throw GmailMetadataRequestException("message_metadata", null)
-                    val statusLine = part.substring(httpStart, part.indexOf("\r\n", httpStart))
-                    val subStatus = Regex("HTTP/1\\.[01]\\s+(\\d{3})")
-                        .find(statusLine)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                        ?: throw GmailMetadataRequestException("message_metadata", null)
-                    val payloadText = part.substring(headerEnd + 4).trim()
-                    if (subStatus != HttpURLConnection.HTTP_OK) {
-                        val errorPayload = try { JSONObject(payloadText) } catch (_: Exception) { null }
+                val boundary = "dfc_batch_${System.nanoTime()}"
+                val body = buildString {
+                    chunk.forEachIndexed { index, id ->
+                        append("--").append(boundary).append("\r\n")
+                        append("Content-Type: application/http\r\n")
+                        append("Content-ID: <item-").append(index).append(">\r\n\r\n")
+                        append("GET /gmail/v1/users/me/messages/").append(encode(id))
+                        append("?format=metadata&metadataHeaders=From HTTP/1.1\r\n")
+                        append("Accept: application/json\r\n\r\n")
+                    }
+                    append("--").append(boundary).append("--\r\n")
+                }
+                val connection = connectionFactory(URL(BATCH_URL))
+                try {
+                    connection.requestMethod = "POST"
+                    connection.doOutput = true
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 30000
+                    connection.setRequestProperty("Authorization", "Bearer $accessToken")
+                    connection.setRequestProperty("Content-Type", "multipart/mixed; boundary=$boundary")
+                    connection.setRequestProperty("Accept", "multipart/mixed")
+                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    val status = connection.responseCode
+                    if (status != HttpURLConnection.HTTP_OK) {
+                        val errorPayload = try {
+                            connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use {
+                                JSONObject(it.readText())
+                            }
+                        } catch (_: Exception) { null }
                         val reason = errorPayload?.optJSONObject("error")
                             ?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason")
-                        if (subStatus == HTTP_TOO_MANY_REQUESTS ||
-                            subStatus in 500..599 ||
-                            (subStatus == HttpURLConnection.HTTP_FORBIDDEN &&
-                                reason in RETRYABLE_ERROR_REASONS)
-                        ) {
-                            // Retry only the throttled subrequest through the existing
-                            // bounded backoff path; successful batch items are retained.
-                            val id = chunk.getOrNull(contentId)
-                                ?: throw GmailMetadataRequestException("message_metadata", null)
-                            parsed[contentId] = getJson(
-                                URL("$MESSAGES_URL/${encode(id)}?format=metadata&metadataHeaders=From"),
-                                accessToken,
-                                "message_metadata",
-                            )
+                        if (isRetryable(status, reason) && attempt < MAX_RETRY_ATTEMPTS) {
+                            retryDelayMillis = retryDelay(connection.getHeaderField("Retry-After"), attempt)
                         } else {
                             throw GmailMetadataRequestException(
-                                "message_metadata",
-                                subStatus,
-                                reason?.takeIf { it in SAFE_ERROR_REASONS },
+                                "message_metadata", status, reason?.takeIf { it in SAFE_ERROR_REASONS },
                             )
                         }
                     } else {
-                        parsed[contentId] = try {
-                            JSONObject(payloadText)
-                        } catch (_: Exception) {
-                            throw GmailMetadataRequestException("message_metadata", null)
+                        val contentType = connection.contentType.orEmpty()
+                        val responseBoundary = Regex("boundary=\\"?([^;\\" ]+)")
+                            .find(contentType)?.groupValues?.getOrNull(1)
+                            ?: throw GmailMetadataRequestException("message_metadata", null)
+                        val responseText = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                            it.readText()
+                        }
+                        for (part in responseText.split("--$responseBoundary")) {
+                            val contentId = Regex("(?im)^Content-ID:\\s*<response-item-(\\d+)>")
+                                .find(part)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                ?: Regex("(?im)^Content-ID:\\s*<item-(\\d+)>")
+                                    .find(part)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                ?: continue
+                            if (contentId !in chunk.indices) {
+                                throw GmailMetadataRequestException("message_metadata", null)
+                            }
+                            val httpStart = part.indexOf("HTTP/1.")
+                            if (httpStart < 0) throw GmailMetadataRequestException("message_metadata", null)
+                            val headerEnd = part.indexOf("\r\n\r\n", httpStart)
+                            if (headerEnd < 0) throw GmailMetadataRequestException("message_metadata", null)
+                            val statusLineEnd = part.indexOf("\r\n", httpStart)
+                            if (statusLineEnd < 0) throw GmailMetadataRequestException("message_metadata", null)
+                            val statusLine = part.substring(httpStart, statusLineEnd)
+                            val subStatus = Regex("HTTP/1\\.[01]\\s+(\\d{3})")
+                                .find(statusLine)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                ?: throw GmailMetadataRequestException("message_metadata", null)
+                            val payloadText = part.substring(headerEnd + 4).trim()
+                            if (subStatus != HttpURLConnection.HTTP_OK) {
+                                val errorPayload = try { JSONObject(payloadText) } catch (_: Exception) { null }
+                                val reason = errorPayload?.optJSONObject("error")
+                                    ?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason")
+                                if (isRetryable(subStatus, reason) && attempt < MAX_RETRY_ATTEMPTS) {
+                                    // Retry the bounded batch as a batch, never fan out
+                                    // failed subrequests into individual HTTP GET calls.
+                                    retryDelayMillis = retryDelay(null, attempt)
+                                    break
+                                }
+                                throw GmailMetadataRequestException(
+                                    "message_metadata", subStatus,
+                                    reason?.takeIf { it in SAFE_ERROR_REASONS },
+                                )
+                            }
+                            parsed[contentId] = try {
+                                JSONObject(payloadText)
+                            } catch (_: Exception) {
+                                throw GmailMetadataRequestException("message_metadata", null)
+                            }
+                        }
+                        if (retryDelayMillis == null) {
+                            chunk.indices.forEach { index ->
+                                results += parsed[index]
+                                    ?: throw GmailMetadataRequestException("message_metadata", null)
+                            }
                         }
                     }
+                } catch (error: GmailMetadataRequestException) {
+                    throw error
+                } catch (_: IOException) {
+                    if (attempt < MAX_RETRY_ATTEMPTS) {
+                        retryDelayMillis = retryDelay(null, attempt)
+                    } else {
+                        throw GmailMetadataRequestException("message_metadata", null)
+                    }
+                } finally {
+                    connection.disconnect()
                 }
-                chunk.indices.forEach { index ->
-                    results += parsed[index]
-                        ?: throw GmailMetadataRequestException("message_metadata", null)
+
+                if (retryDelayMillis == null) break
+                // Runs on the dedicated Gmail worker thread, never the UI thread.
+                try {
+                    Thread.sleep(retryDelayMillis)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw GmailMetadataRequestException("message_metadata", null)
                 }
-            } catch (error: GmailMetadataRequestException) {
-                throw error
-            } catch (_: IOException) {
-                throw GmailMetadataRequestException("message_metadata", null)
-            } finally {
-                connection.disconnect()
+                attempt++
             }
         }
         return results
+    }
+
+    private fun isRetryable(status: Int, reason: String?): Boolean =
+        status == HTTP_TOO_MANY_REQUESTS ||
+            status in 500..599 ||
+            (status == HttpURLConnection.HTTP_FORBIDDEN &&
+                reason != null && reason in RETRYABLE_ERROR_REASONS)
+
+    private fun retryDelay(retryAfterHeader: String?, attempt: Int): Long {
+        val retryAfter = retryAfterHeader?.trim()?.toLongOrNull()?.coerceAtLeast(0L)
+        return (retryAfter?.times(1000L)
+            ?: (INITIAL_BACKOFF_MILLIS * (1L shl attempt)))
+            .coerceAtMost(MAX_BACKOFF_MILLIS)
     }
 
     private fun extractSenderDomain(message: JSONObject): String? {
@@ -329,9 +364,11 @@ internal class GmailSenderMetadataReader(
         const val DAY_MILLIS = 24L * 60L * 60L * 1000L
         const val HTTP_TOO_MANY_REQUESTS = 429
         const val BATCH_SIZE = 10
+        const val MAX_IN_FLIGHT_BATCHES = 1
         const val BATCH_URL = "https://www.googleapis.com/batch/gmail/v1"
         const val MAX_RETRY_ATTEMPTS = 3
         const val INITIAL_BACKOFF_MILLIS = 1000L
+        const val MAX_BACKOFF_MILLIS = 30000L
         val RETRYABLE_ERROR_REASONS = setOf(
             "rateLimitExceeded",
             "userRateLimitExceeded",
