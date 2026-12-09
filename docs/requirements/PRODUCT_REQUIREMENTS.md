@@ -81,3 +81,37 @@ Aiutare una persona a comprendere quali servizi online compaiono nella propria p
 - Tempo medio di scansione e tasso di errori API.
 
 Le metriche saranno misurate su dataset sintetici o dati di test autorizzati, non su email personali raccolte senza consenso.
+
+## 9. P1 — Discovery multi-fonte dell'impronta digitale (approvato per roadmap)
+
+### 9.1 Visione
+Estendere la ricostruzione dei servizi online oltre le sole evidenze Gmail, attraverso connettori indipendenti e attivabili separatamente. La funzione deve produrre un inventario di **servizi candidati**, con provenienza, data, motivazione e livello di affidabilità; non deve promettere di trovare ogni account né dichiarare attivo un account sulla sola base di una traccia.
+
+### 9.2 Fonti previste
+- **Gmail (fonte già in sviluppo):** conferme di registrazione, messaggi di benvenuto, verifiche, ricevute e notifiche. Conservare il perimetro metadata-only e i limiti di scansione già definiti.
+- **App e servizi collegati a Google:** valutare le interfacce ufficiali disponibili per mostrare applicazioni/servizi collegati o autorizzati. Non presumere che tutte le connessioni siano accessibili via API; se non esiste un'interfaccia supportata, offrire istruzioni o importazione volontaria di un'esportazione ufficiale.
+- **Ricerca Web pubblica:** ricerca di occorrenze pubblicamente indicizzate dell'indirizzo o di identificatori scelti dall'utente, tramite provider/API conformi ai termini d'uso. Prima di ogni ricerca mostrare chiaramente che l'identificatore può essere comunicato al motore/provider esterno; richiedere consenso specifico. Nessuna enumerazione aggressiva o scraping contrario ai termini.
+- **Data breach conosciuti:** integrazione opzionale con servizi reputabili (es. Have I Been Pwned), subordinata a verifica di API, condizioni, costi e trattamento dati. Spiegare che una corrispondenza segnala un'esposizione nota, non prova una registrazione attiva né una compromissione attuale. Nessuna ricerca di password o credenziali.
+- **Browser e password manager:** analisi locale e volontaria di esportazioni fornite dall'utente (es. cronologia o elenco siti/password salvate). Non leggere archivi protetti del browser né estrarre password in chiaro; preferire parsing locale dei soli domini e metadati necessari. Eliminare o non importare campi segreti.
+
+### 9.3 Requisiti di privacy e sicurezza
+- Ogni fonte deve essere un connettore separato, disattivabile e con consenso granulare; nessuna fonte aggiuntiva viene interrogata automaticamente dopo il collegamento Gmail.
+- Preferire elaborazione locale. Prima di inviare email, hash, domini o altri identificatori a terzi, mostrare quali dati vengono trasmessi, a chi, per quale scopo e ottenere consenso esplicito.
+- Non inviare password, token OAuth, contenuti email, oggetti o corpi dei messaggi ai motori di ricerca o ai provider di verifica.
+- Non effettuare scansioni di porte/reti, tentativi di login, reset password, registrazioni di prova o enumerazione di account presso siti terzi.
+- Rispettare termini d'uso, limiti API, minimizzazione, retention e cancellazione dei dati. Non memorizzare risultati grezzi non necessari.
+- Deduplicare le evidenze e mantenere la provenienza per ogni servizio candidato; separare chiaramente evidenza diretta, corrispondenza pubblica, esposizione in breach e inferenza.
+- L'utente deve poter correggere, ignorare o cancellare ogni candidato e revocare ogni connettore.
+
+### 9.4 Risultati e classificazione
+Ogni risultato multi-fonte deve includere almeno: nome/dominio candidato, fonte, data di rilevazione, descrizione dell'evidenza, livello di affidabilità e stato di revisione. Stati suggeriti: **confermato dall'utente**, **probabile**, **da verificare**, **non pertinente**. La presenza in una fonte non dimostra che l'account sia ancora attivo.
+
+### 9.5 Sequenza di realizzazione proposta
+1. Stabilizzare e verificare la scansione Gmail e la relativa diagnostica.
+2. Progettare il modello comune delle evidenze e l'interfaccia dei connettori, mantenendo Gmail come prima implementazione.
+3. Valutare e prototipare il connettore Google per app/servizi collegati, verificando prima le API ufficiali effettivamente disponibili.
+4. Aggiungere una ricerca Web pubblica solo dopo aver progettato consenso, trasparenza sulla condivisione dell'identificatore e limiti del provider.
+5. Valutare l'integrazione breach con API e condizioni verificate.
+6. Aggiungere importazione locale e facoltativa dei dati browser, senza acquisire password.
+
+Questa sezione è una roadmap approvata; non implica che i connettori siano già implementati o che siano disponibili API per ogni fonte.
