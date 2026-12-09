@@ -34,11 +34,13 @@ The bridge:
 - exposes Credential Manager session clearing for sign-out.
 
 The Dart adapter is deliberately not wired into the production UI yet. The
-identity-only OIDC proof of concept has nevertheless passed a manual test on a
-physical Android device, including sign-in, local sign-out, Google access revocation,
-and a fresh sign-in/consent after revocation. This validates the tested CI/debug
-signing configuration only; it does not validate Gmail authorization or production
-release signing. CI compilation alone does not prove that Google sign-in works on
+identity-only OIDC flow has passed a manual test on a physical Android device
+using the stable CI release-signing certificate, including sign-in, Google access
+revocation, and local disconnect. The separate Gmail authorization flow has
+passed manual checks for consent and revocation on that release-signed APK.
+A fresh Gmail consent after revocation has not yet been confirmed. These checks
+validate authorization only: no mailbox messages have been read and no scan has
+been started. CI compilation alone does not prove that Google sign-in works on
 a physical device.
 
 The POC uses stable Credential Manager 1.6.0 and Google ID 1.2.1 dependencies.
