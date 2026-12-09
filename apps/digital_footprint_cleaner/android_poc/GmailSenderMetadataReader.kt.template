@@ -53,7 +53,7 @@ internal class GmailSenderMetadataReader(
             )
             if (!pageToken.isNullOrBlank()) params["pageToken"] = pageToken
             val page = getJson(
-                buildUrl("$MESSAGES_URL?"+encodeQuery(params)),
+                URL("$MESSAGES_URL?${encodeQuery(params)}"),
                 accessToken,
             )
             val messages = page.optJSONArray("messages")
