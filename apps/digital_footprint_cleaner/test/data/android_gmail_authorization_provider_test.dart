@@ -59,10 +59,12 @@ void main() {
       'maxMessages': 20,
       'lookbackDays': 90,
     });
-    expect(scan.scannedMessageCount, 2);
-    expect(scan.senderDomains.single.domain, 'example.org');
-    expect(scan.senderDomains.single.messageCount, 2);
-    expect(scan.senderDomains.single.latestMessageAt, isNotNull);
+    expect(scan, isNotNull);
+    final result = scan!;
+    expect(result.scannedMessageCount, 2);
+    expect(result.senderDomains.single.domain, 'example.org');
+    expect(result.senderDomains.single.messageCount, 2);
+    expect(result.senderDomains.single.latestMessageAt, isNotNull);
   });
 
   test('rejects scan bounds outside privacy limits before native call', () async {
