@@ -13,11 +13,21 @@ class AndroidGmailSenderMetadataScanner implements scan.GmailSenderMetadataScann
     required String expectedEmail,
     required int maxMessages,
     required int lookbackDays,
+    scan.GmailScanProgressCallback? onProgress,
   }) async {
     final result = await _provider.scanSenderMetadata(
       expectedEmail: expectedEmail,
       maxMessages: maxMessages,
       lookbackDays: lookbackDays,
+      onProgress: onProgress == null
+          ? null
+          : (progress) => onProgress(
+                scan.GmailScanProgress(
+                  scannedMessageCount: progress.scannedMessageCount,
+                  estimatedMessageCount: progress.estimatedMessageCount,
+                  distinctSenderDomainCount: progress.distinctSenderDomainCount,
+                ),
+              ),
     );
     if (result == null) return null;
     return scan.GmailSenderScanBatch(
