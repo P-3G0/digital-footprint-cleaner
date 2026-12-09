@@ -28,8 +28,6 @@ class _DfcPalette {
   static const nearWhite = Color(0xFFF0F2FF);
 }
 
-
-
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final database = AppDatabase.defaults();
@@ -67,6 +65,9 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
           onError: _DfcPalette.nightBlue,
           surface: _DfcPalette.blue,
           onSurface: _DfcPalette.nearWhite,
+          surfaceContainerHighest: _DfcPalette.blue,
+          onSurfaceVariant: _DfcPalette.paleLavender,
+          outline: _DfcPalette.deepViolet,
         ),
         useMaterial3: true,
         scaffoldBackgroundColor: _DfcPalette.nightBlue,
@@ -90,6 +91,42 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
           margin: EdgeInsets.zero,
         ),
         dividerColor: _DfcPalette.deepViolet,
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: _DfcPalette.nightBlue,
+          labelStyle: const TextStyle(color: _DfcPalette.paleLavender),
+          prefixIconColor: _DfcPalette.lavender,
+          focusedBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: _DfcPalette.violet, width: 1.6),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: _DfcPalette.deepViolet),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: _DfcPalette.violet,
+            foregroundColor: _DfcPalette.nearWhite,
+            disabledBackgroundColor: _DfcPalette.deepViolet,
+            disabledForegroundColor: _DfcPalette.paleLavender,
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _DfcPalette.paleLavender,
+            side: const BorderSide(color: _DfcPalette.deepViolet),
+          ),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(foregroundColor: _DfcPalette.lavender),
+        ),
+        chipTheme: const ChipThemeData(
+          backgroundColor: _DfcPalette.blue,
+          selectedColor: _DfcPalette.deepViolet,
+          side: BorderSide(color: _DfcPalette.deepViolet),
+          labelStyle: TextStyle(color: _DfcPalette.nearWhite),
+          secondaryLabelStyle: TextStyle(color: _DfcPalette.nearWhite),
+        ),
       ),
       home: AppIntroPage(repository: repository),
     );
