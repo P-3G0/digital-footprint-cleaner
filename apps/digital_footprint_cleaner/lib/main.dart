@@ -798,7 +798,7 @@ class _ScanPageState extends State<ScanPage> {
     } on PlatformException catch (error) {
       if (!mounted) return;
       final diagnosticCode = RegExp(
-        r'gmail_scan_(list|message_metadata)_(network_error|http_[1-5][0-9]{2})|gmail_scan_unexpected_error',
+        r'gmail_scan_(list|message_metadata)_(network_error|http_[1-5][0-9]{2}(_(rateLimitExceeded|userRateLimitExceeded|quotaExceeded|dailyLimitExceeded|insufficientPermissions|accessNotConfigured|backendError))?)|gmail_scan_unexpected_error',
       );
       const safeCodes = <String>{
         'invalid_arguments',
@@ -1136,9 +1136,14 @@ class _GmailScanProgressCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final estimate = progress.estimatedMessageCount;
-    final fraction = estimate == null || estimate <= 0
+    final estimateWasExceeded =
+        estimate != null && progress.scannedMessageCount > estimate;
+    final usableEstimate = estimateWasExceeded ? null : estimate;
+    final fraction = usableEstimate == null || usableEstimate <= 0
         ? null
-        : (progress.scannedMessageCount / estimate).clamp(0.0, 1.0).toDouble();
+        : (progress.scannedMessageCount / usableEstimate)
+            .clamp(0.0, 1.0)
+            .toDouble();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -1152,7 +1157,7 @@ class _GmailScanProgressCard extends StatelessWidget {
                 Text(failed ? 'Scansione interrotta' : 'Scansione in corso',
                     style: Theme.of(context).textTheme.titleMedium),
                 const Spacer(),
-                Text(estimate == null ? 'In elaborazione' : '${(fraction! * 100).round()}%'),
+                Text(usableEstimate == null ? 'In elaborazione' : '${(fraction! * 100).round()}%'),
               ],
             ),
             const SizedBox(height: 12),
@@ -1168,7 +1173,7 @@ class _GmailScanProgressCard extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               'Email analizzate: ${progress.scannedMessageCount}'
-              '${estimate == null ? '' : ' / circa $estimate'}',
+              '${usableEstimate == null ? (estimateWasExceeded ? ' (stima iniziale superata)' : '') : ' / circa $usableEstimate'}',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 4),
