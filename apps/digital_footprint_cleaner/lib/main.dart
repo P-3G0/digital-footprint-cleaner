@@ -1052,9 +1052,12 @@ class _ScanPageState extends State<ScanPage> {
                     ),
                     const SizedBox(height: 10),
                     const SizedBox(height: 12),
-                    if (_isBusy && _scanProgress != null) ...[
+                    if (_scanProgress != null && (_isBusy || _isError)) ...[
                       const SizedBox(height: 14),
-                      _GmailScanProgressCard(progress: _scanProgress!),
+                      _GmailScanProgressCard(
+                        progress: _scanProgress!,
+                        failed: _isError,
+                      ),
                     ],
                     FilledButton.icon(
                       key: const Key('gmail-sender-scan-button'),
@@ -1065,7 +1068,7 @@ class _ScanPageState extends State<ScanPage> {
                     if (_scanResult != null) ...[
                       const SizedBox(height: 12),
                       Text('Email analizzate: ${_scanResult!.scannedMessageCount}${_scanResult!.truncated ? ' (limite raggiunto)' : ''}'),
-                      Text('Servizi distinti trovati: ${_scanResult!.newFindingsCount} nuovi'),
+                      Text('Servizi distinti riconosciuti: ${_scanResult!.matchedFindings.length} (di cui ${_scanResult!.newFindingsCount} nuovi)'),
                       for (final finding in _scanResult!.matchedFindings)
                         ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.language), title: Text(finding.serviceName), subtitle: Text(finding.primaryDomain), trailing: Text('${(finding.confidence * 100).round()}%')),
                     ],
@@ -1124,9 +1127,10 @@ class _ScanPageState extends State<ScanPage> {
 }
 
 class _GmailScanProgressCard extends StatelessWidget {
-  const _GmailScanProgressCard({required this.progress});
+  const _GmailScanProgressCard({required this.progress, this.failed = false});
 
   final GmailScanProgress progress;
+  final bool failed;
 
   @override
   Widget build(BuildContext context) {
@@ -1145,7 +1149,7 @@ class _GmailScanProgressCard extends StatelessWidget {
               children: [
                 Icon(Icons.radar, color: colors.secondary),
                 const SizedBox(width: 8),
-                Text('Scansione in corso',
+                Text(failed ? 'Scansione interrotta' : 'Scansione in corso',
                     style: Theme.of(context).textTheme.titleMedium),
                 const Spacer(),
                 Text(estimate == null ? 'In elaborazione' : '${(fraction! * 100).round()}%'),
