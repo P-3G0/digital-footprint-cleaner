@@ -141,7 +141,7 @@ class GmailScanCoordinator {
     return at > 0 &&
         at == email.lastIndexOf('@') &&
         _normalizeDomain(email.substring(at + 1)) != null &&
-        !email.contains(RegExp(r'\\s'));
+        !email.contains(RegExp(r'\s'));
   }
 
   String? _normalizeDomain(String input) {
