@@ -58,9 +58,9 @@ void main() {
       repository: repository,
     );
 
-    final result = await coordinator.scan(
+    final result = (await coordinator.scan(
       verifiedEmail: '  owner@example.test  ',
-    );
+    ))!;
 
     expect(scanner.receivedEmail, 'owner@example.test');
     expect(scanner.receivedMaxMessages, 100);
@@ -95,8 +95,8 @@ void main() {
       repository: repository,
     );
 
-    final first = await coordinator.scan(verifiedEmail: 'owner@example.test');
-    final second = await coordinator.scan(verifiedEmail: 'owner@example.test');
+    final first = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    final second = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
 
     expect(first.newFindingsCount, 1);
     expect(second.newFindingsCount, 0);
