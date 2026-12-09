@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/domain/account_classifier.dart';
-import 'package:digital_footprint_cleaner/domain/account_finding.dart';
 import 'package:digital_footprint_cleaner/domain/gmail_scan_coordinator.dart';
 import 'package:digital_footprint_cleaner/domain/service_definition.dart';
 
