@@ -172,13 +172,33 @@ internal class GmailSenderMetadataReader(
                         val errorPayload = try { JSONObject(payloadText) } catch (_: Exception) { null }
                         val reason = errorPayload?.optJSONObject("error")
                             ?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason")
-                            ?.takeIf { it in SAFE_ERROR_REASONS }
-                        throw GmailMetadataRequestException("message_metadata", subStatus, reason)
-                    }
-                    parsed[contentId] = try {
-                        JSONObject(payloadText)
-                    } catch (_: Exception) {
-                        throw GmailMetadataRequestException("message_metadata", null)
+                        if (subStatus == HTTP_TOO_MANY_REQUESTS ||
+                            subStatus in 500..599 ||
+                            (subStatus == HttpURLConnection.HTTP_FORBIDDEN &&
+                                reason in RETRYABLE_ERROR_REASONS)
+                        ) {
+                            // Retry only the throttled subrequest through the existing
+                            // bounded backoff path; successful batch items are retained.
+                            val id = chunk.getOrNull(contentId)
+                                ?: throw GmailMetadataRequestException("message_metadata", null)
+                            parsed[contentId] = getJson(
+                                URL("$MESSAGES_URL/${encode(id)}?format=metadata&metadataHeaders=From"),
+                                accessToken,
+                                "message_metadata",
+                            )
+                        } else {
+                            throw GmailMetadataRequestException(
+                                "message_metadata",
+                                subStatus,
+                                reason?.takeIf { it in SAFE_ERROR_REASONS },
+                            )
+                        }
+                    } else {
+                        parsed[contentId] = try {
+                            JSONObject(payloadText)
+                        } catch (_: Exception) {
+                            throw GmailMetadataRequestException("message_metadata", null)
+                        }
                     }
                 }
                 chunk.indices.forEach { index ->
@@ -309,7 +329,7 @@ internal class GmailSenderMetadataReader(
         const val DAY_MILLIS = 24L * 60L * 60L * 1000L
         const val HTTP_TOO_MANY_REQUESTS = 429
         const val BATCH_SIZE = 10
-        const val BATCH_URL = "https://gmail.googleapis.com/batch/gmail/v1"
+        const val BATCH_URL = "https://www.googleapis.com/batch/gmail/v1"
         const val MAX_RETRY_ATTEMPTS = 3
         const val INITIAL_BACKOFF_MILLIS = 1000L
         val RETRYABLE_ERROR_REASONS = setOf(
