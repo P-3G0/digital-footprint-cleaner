@@ -35,7 +35,7 @@ internal class GmailSenderMetadataReader(
         nowEpochMillis: Long = System.currentTimeMillis(),
     ): ScanBatch {
         require(accessToken.isNotBlank()) { "A temporary Gmail access token is required." }
-        require(maxMessages in 1..100) { "The message limit must be between 1 and 100." }
+        require(maxMessages in 1..500) { "The message limit must be between 1 and 100." }
         require(lookbackDays in 1..365) { "The lookback must be between 1 and 365 days." }
 
         val afterSeconds = (nowEpochMillis - lookbackDays * DAY_MILLIS) / 1000L
@@ -50,6 +50,7 @@ internal class GmailSenderMetadataReader(
             val params = linkedMapOf(
                 "maxResults" to pageSize.toString(),
                 "q" to query,
+                "includeSpamTrash" to "true",
             )
             if (!pageToken.isNullOrBlank()) params["pageToken"] = pageToken
             val page = getJson(
