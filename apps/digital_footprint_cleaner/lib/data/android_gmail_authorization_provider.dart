@@ -71,7 +71,7 @@ class AndroidGmailAuthorizationProvider {
     );
   }
 
-  Future<GmailSenderMetadataScan> scanSenderMetadata({
+  Future<GmailSenderMetadataScan?> scanSenderMetadata({
     required String expectedEmail,
     int maxMessages = 100,
     int lookbackDays = 365,
@@ -105,6 +105,7 @@ class AndroidGmailAuthorizationProvider {
         message: 'Gmail returned no scan result.',
       );
     }
+    if (response['cancelled'] == true) return null;
     final authorizedEmail = response['authorizedEmail'];
     final scanned = response['scannedMessageCount'];
     final truncated = response['truncated'];
