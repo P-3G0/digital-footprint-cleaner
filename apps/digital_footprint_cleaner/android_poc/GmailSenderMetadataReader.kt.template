@@ -158,7 +158,7 @@ internal class GmailSenderMetadataReader(
                         }
                     } else {
                         val contentType = connection.contentType.orEmpty()
-                        val responseBoundary = Regex("boundary=\\"?([^;\\" ]+)")
+                        val responseBoundary = Regex("""boundary="?([^;" ]+)""")
                             .find(contentType)?.groupValues?.getOrNull(1)
                             ?: throw GmailMetadataRequestException("message_metadata", null)
                         val responseText = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
