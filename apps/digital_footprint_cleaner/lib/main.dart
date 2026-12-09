@@ -756,7 +756,7 @@ class _ScanPageState extends State<ScanPage> {
       builder: (context) => AlertDialog(
         title: const Text('Avviare la scansione Gmail?'),
         content: const Text(
-          'La scansione esaminerà al massimo 100 messaggi degli ultimi 365 giorni. '
+          'La scansione esaminerà al massimo 500 messaggi degli ultimi 365 giorni, in tutta la casella Gmail: posta in arrivo, archivio ed etichette, inclusi Spam e Cestino. '
           'Verranno richiesti soltanto dominio del mittente e data del messaggio: '
           'non saranno letti o salvati corpi, oggetti o indirizzi completi dei mittenti. '
           'I risultati aggregati saranno salvati localmente su questo dispositivo. '
