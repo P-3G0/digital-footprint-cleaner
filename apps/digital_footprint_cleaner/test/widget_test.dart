@@ -120,6 +120,11 @@ void main() {
 
   testWidgets('reviews findings through the persistent Drift repository',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final repository = DriftAccountFindingRepository(database);
