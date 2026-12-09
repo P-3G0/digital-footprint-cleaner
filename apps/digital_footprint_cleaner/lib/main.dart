@@ -374,7 +374,7 @@ class _AccountsPageState extends State<AccountsPage> {
             ),
           ),
         const SizedBox(height: 6),
-        const Text('I risultati sono salvati localmente su questo dispositivo. La connessione Gmail non è ancora attiva.'),
+        const Text('I risultati sono salvati localmente su questo dispositivo. Il consenso Gmail può essere già stato concesso; la scansione dei messaggi non è ancora disponibile.'),
         const SizedBox(height: 16),
         TextField(
           key: const Key('account-search-field'),
@@ -418,7 +418,7 @@ class _AccountsPageState extends State<AccountsPage> {
         if (_findings.isEmpty)
           const Card(child: Padding(
             padding: EdgeInsets.all(20),
-            child: Text('Nessun servizio individuato. Avvia una scansione quando Gmail sarà collegato.'),
+            child: Text('Nessun risultato ancora. La funzione di scansione Gmail è in fase di sviluppo.'),
           ))
         else if (visibleFindings.isEmpty)
           const Card(child: Padding(
@@ -477,7 +477,7 @@ class _AccountFindingCard extends StatelessWidget {
             ]),
             Text('${finding.category} · ${finding.primaryDomain}'),
             const SizedBox(height: 8),
-            Text('Affidabilità indicativa: ${(finding.confidence * 100).round()}%'),
+            Text('Forza indicativa dell’indizio: ${(finding.confidence * 100).round()}%'),
             const SizedBox(height: 8),
             Text('Evidenze: ${finding.evidence.length}'),
             for (final evidence in finding.evidence)
