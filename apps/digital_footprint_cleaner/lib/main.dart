@@ -227,9 +227,9 @@ class DashboardPage extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
                 const Text(
-                  'La connessione a Gmail non è ancora attiva. '
-                  'Quando sarà implementata, autorizzerai l’accesso '
-                  'tramite Google e potrai avviare la scansione.',
+                  'La verifica dell’identità Google e il consenso Gmail sono già '
+                  'separati dalla scansione. La lettura dei messaggi non è '
+                  'ancora implementata: nessuna email viene letta.',
                 ),
                 const SizedBox(height: 16),
                 const Row(
