@@ -8,7 +8,8 @@ import sys
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 ANDROID = APP_ROOT / "android"
-SOURCE = APP_ROOT / "android_poc" / "MainActivity.kt.template"\nGMAIL_READER_SOURCE = APP_ROOT / "android_poc" / "GmailSenderMetadataReader.kt.template"
+SOURCE = APP_ROOT / "android_poc" / "MainActivity.kt.template"
+GMAIL_READER_SOURCE = APP_ROOT / "android_poc" / "GmailSenderMetadataReader.kt.template"
 
 DEPENDENCIES = (
     "androidx.credentials:credentials:1.6.0",
@@ -57,6 +58,8 @@ def ensure_internet_permission(manifest_path: Path) -> None:
 def main() -> None:
     if not SOURCE.is_file():
         fail(f"missing Kotlin template: {SOURCE}")
+    if not GMAIL_READER_SOURCE.is_file():
+        fail(f"missing Gmail metadata reader template: {GMAIL_READER_SOURCE}")
 
     candidates = list((ANDROID / "app" / "src" / "main").rglob("MainActivity.kt"))
     if len(candidates) != 1:
@@ -74,6 +77,13 @@ def main() -> None:
     template = SOURCE.read_text(encoding="utf-8")
     activity_path.write_text(
         template.replace("package __PACKAGE__", f"package {package_name}"),
+        encoding="utf-8",
+    )
+
+    reader_path = activity_path.parent / "GmailSenderMetadataReader.kt"
+    reader_template = GMAIL_READER_SOURCE.read_text(encoding="utf-8")
+    reader_path.write_text(
+        reader_template.replace("package __PACKAGE__", f"package {package_name}"),
         encoding="utf-8",
     )
 
