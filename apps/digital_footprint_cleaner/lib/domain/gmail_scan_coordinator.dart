@@ -2,6 +2,21 @@ import 'account_classifier.dart';
 import 'account_finding.dart';
 import '../data/account_finding_repository.dart';
 
+/// Live, privacy-minimized progress for an explicit Gmail metadata scan.
+class GmailScanProgress {
+  const GmailScanProgress({
+    required this.scannedMessageCount,
+    required this.distinctSenderDomainCount,
+    this.estimatedMessageCount,
+  });
+
+  final int scannedMessageCount;
+  final int? estimatedMessageCount;
+  final int distinctSenderDomainCount;
+}
+
+typedef GmailScanProgressCallback = void Function(GmailScanProgress progress);
+
 /// Privacy-minimized aggregate returned by a platform Gmail scanner.
 /// The platform implementation must not return message bodies, subjects,
 /// message IDs, full sender addresses, or OAuth tokens.
@@ -37,6 +52,7 @@ abstract interface class GmailSenderMetadataScanner {
     required String expectedEmail,
     required int maxMessages,
     required int lookbackDays,
+    GmailScanProgressCallback? onProgress,
   });
 }
 
@@ -73,7 +89,10 @@ class GmailScanCoordinator {
   final AccountClassifier _classifier;
   final AccountFindingRepository _repository;
 
-  Future<GmailScanResult?> scan({required String verifiedEmail}) async {
+  Future<GmailScanResult?> scan({
+    required String verifiedEmail,
+    GmailScanProgressCallback? onProgress,
+  }) async {
     final email = verifiedEmail.trim();
     if (!_isValidEmailShape(email)) {
       throw ArgumentError.value(
@@ -87,6 +106,7 @@ class GmailScanCoordinator {
       expectedEmail: email,
       maxMessages: maxMessagesPerScan,
       lookbackDays: lookbackDays,
+      onProgress: onProgress,
     );
 
     if (batch == null) return null;
