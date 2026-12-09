@@ -63,7 +63,7 @@ void main() {
     ))!;
 
     expect(scanner.receivedEmail, 'owner@example.test');
-    expect(scanner.receivedMaxMessages, 100);
+    expect(scanner.receivedMaxMessages, 500);
     expect(scanner.receivedLookbackDays, 365);
     expect(result.scannedMessageCount, 3);
     expect(result.matchedFindings, hasLength(1));
@@ -162,7 +162,7 @@ void main() {
   test('propagates the bounded result flag without exposing message content', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       const GmailSenderScanBatch(
-        scannedMessageCount: 100,
+        scannedMessageCount: 500,
         senderDomains: [],
         truncated: true,
       ),
