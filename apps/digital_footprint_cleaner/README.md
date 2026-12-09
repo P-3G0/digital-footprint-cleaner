@@ -13,8 +13,8 @@ separate from the existing Python/Windows prototype in `app/`.
 - The production app starts with an empty local database; sample records are used only by automated UI tests.
 - A secure-storage adapter and Gmail credential-store abstraction are in place.
 - No real email data is loaded.
-- Android Google identity-only OIDC proof of concept is implemented and has passed a manual test on a physical device (Google ID token signature/claims verified; no Gmail scopes requested).
-- Android Gmail read-only authorization POC is implemented behind a separate explicit user action. It requests only `gmail.readonly`, checks the granted scope and the authorized mailbox via the Gmail profile endpoint, and does not list or read messages. Gmail authorization was tested on a physical Android device in an earlier build. The Gmail-specific revocation and fresh-consent cycle still needs a dedicated manual confirmation; no mailbox messages have been read.
+- Android Google identity-only OIDC flow has passed manual testing on a physical device using the stable CI release-signing certificate. Sign-in, local disconnect, Google access revocation, and a fresh sign-in after revocation were confirmed.
+- Android Gmail read-only authorization is implemented behind a separate explicit user action. It requests only `gmail.readonly`, checks the granted scope and the authorized mailbox via the Gmail profile endpoint, and does not list or read messages. On the stable-signed APK, Gmail consent, revocation, and re-authorization were manually checked on a physical device. No mailbox messages have been read and no scan has been started.
 - Gmail message scanning and classification from live messages are not implemented.
 - The backend is not called by the Flutter client.
 
