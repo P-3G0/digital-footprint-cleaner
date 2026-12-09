@@ -61,6 +61,7 @@ class MainActivity : FlutterActivity() {
                 "authenticate" -> authenticate(call, result)
                 "clearCredentialState" -> clearCredentialState(result)
                 "authorizeGmailReadOnly" -> authorizeGmailReadOnly(call, result)
+                "scanGmailSenderMetadata" -> scanGmailSenderMetadata(call, result)
                 "revokeGoogleAccess" -> revokeGoogleAccess(call, result)
                 else -> result.notImplemented()
             }
@@ -346,6 +347,7 @@ class MainActivity : FlutterActivity() {
         gmailAuthorizationInProgress = true
         pendingGmailAuthorizationResult = result
         pendingGmailExpectedEmail = expectedEmail
+        pendingGmailScan = false
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(GMAIL_READONLY_SCOPE)))
             .build()
@@ -401,6 +403,93 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * Explicit, bounded scan operation. Authorization, token use and Gmail
+     * metadata retrieval remain in this native operation; no token crosses
+     * the Flutter method channel.
+     */
+    private fun scanGmailSenderMetadata(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val expectedEmail = call.argument<String>("expectedEmail")?.trim()
+        val maxMessages = call.argument<Int>("maxMessages") ?: 100
+        val lookbackDays = call.argument<Int>("lookbackDays") ?: 365
+        if (expectedEmail.isNullOrBlank() || !expectedEmail.contains("@") ||
+            maxMessages !in 1..100 || lookbackDays !in 1..365
+        ) {
+            result.error(
+                "invalid_arguments",
+                "A verified email and valid scan bounds are required.",
+                null,
+            )
+            return
+        }
+        if (gmailAuthorizationInProgress) {
+            result.error(
+                "already_in_progress",
+                "A Gmail operation is already in progress.",
+                null,
+            )
+            return
+        }
+
+        gmailAuthorizationInProgress = true
+        pendingGmailAuthorizationResult = result
+        pendingGmailExpectedEmail = expectedEmail
+        pendingGmailScan = true
+        pendingGmailScanMaxMessages = maxMessages
+        pendingGmailScanLookbackDays = lookbackDays
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope(GMAIL_READONLY_SCOPE)))
+            .build()
+
+        try {
+            Identity.getAuthorizationClient(this)
+                .authorize(request)
+                .addOnSuccessListener { authorizationResult ->
+                    if (authorizationResult.hasResolution()) {
+                        val pendingIntent = authorizationResult.pendingIntent
+                        if (pendingIntent == null) {
+                            finishGmailAuthorizationWithError(
+                                "authorization_resolution_missing",
+                                "Google did not provide the requested consent screen.",
+                            )
+                            return@addOnSuccessListener
+                        }
+                        try {
+                            startIntentSenderForResult(
+                                pendingIntent.intentSender,
+                                GMAIL_AUTH_REQUEST_CODE,
+                                null,
+                                0,
+                                0,
+                                0,
+                            )
+                        } catch (_: android.content.IntentSender.SendIntentException) {
+                            finishGmailAuthorizationWithError(
+                                "authorization_launch_failed",
+                                "The Google authorization screen could not be opened.",
+                            )
+                        }
+                    } else {
+                        completeGmailAuthorization(authorizationResult, expectedEmail)
+                    }
+                }
+                .addOnFailureListener {
+                    finishGmailAuthorizationWithError(
+                        "authorization_failed",
+                        "Google Gmail authorization could not be completed.",
+                    )
+                }
+        } catch (_: Exception) {
+            finishGmailAuthorizationWithError(
+                "authorization_failed",
+                "Google Gmail authorization could not be started.",
+            )
+        }
+    }
+
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
@@ -440,6 +529,9 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pendingGmailExpectedEmail: String? = null
+    private var pendingGmailScan = false
+    private var pendingGmailScanMaxMessages = 100
+    private var pendingGmailScanLookbackDays = 365
 
     private fun completeGmailAuthorization(
         authorizationResult: AuthorizationResult,
@@ -476,18 +568,61 @@ class MainActivity : FlutterActivity() {
                         )
                         return@runOnUiThread
                     }
-                    val result = pendingGmailAuthorizationResult
-                    pendingGmailAuthorizationResult = null
-                    pendingGmailExpectedEmail = null
-                    gmailAuthorizationInProgress = false
-                    result?.success(
-                        mapOf(
-                            "authorized" to true,
-                            "email" to authorizedEmail,
-                            "grantedScopes" to listOf(GMAIL_READONLY_SCOPE),
-                            "accessTokenPresent" to true,
-                        ),
-                    )
+                    if (pendingGmailScan) {
+                        val scanResult = pendingGmailAuthorizationResult
+                        val maxMessages = pendingGmailScanMaxMessages
+                        val lookbackDays = pendingGmailScanLookbackDays
+                        gmailProfileExecutor.execute {
+                            try {
+                                val batch = GmailSenderMetadataReader().scan(
+                                    accessToken = accessToken,
+                                    maxMessages = maxMessages,
+                                    lookbackDays = lookbackDays,
+                                )
+                                runOnUiThread {
+                                    pendingGmailAuthorizationResult = null
+                                    pendingGmailExpectedEmail = null
+                                    pendingGmailScan = false
+                                    gmailAuthorizationInProgress = false
+                                    scanResult?.success(
+                                        mapOf(
+                                            "authorizedEmail" to authorizedEmail,
+                                            "scannedMessageCount" to batch.scannedMessageCount,
+                                            "truncated" to batch.truncated,
+                                            "senderDomains" to batch.senderDomains.map { item ->
+                                                mapOf(
+                                                    "domain" to item.domain,
+                                                    "messageCount" to item.messageCount,
+                                                    "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
+                                                )
+                                            },
+                                        ),
+                                    )
+                                }
+                            } catch (_: Exception) {
+                                runOnUiThread {
+                                    finishGmailAuthorizationWithError(
+                                        "gmail_scan_failed",
+                                        "Gmail sender metadata could not be scanned.",
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val result = pendingGmailAuthorizationResult
+                        pendingGmailAuthorizationResult = null
+                        pendingGmailExpectedEmail = null
+                        pendingGmailScan = false
+                        gmailAuthorizationInProgress = false
+                        result?.success(
+                            mapOf(
+                                "authorized" to true,
+                                "email" to authorizedEmail,
+                                "grantedScopes" to listOf(GMAIL_READONLY_SCOPE),
+                                "accessTokenPresent" to true,
+                            ),
+                        )
+                    }
                 }
             } catch (_: Exception) {
                 runOnUiThread {
@@ -527,6 +662,7 @@ class MainActivity : FlutterActivity() {
         val result = pendingGmailAuthorizationResult
         pendingGmailAuthorizationResult = null
         pendingGmailExpectedEmail = null
+        pendingGmailScan = false
         gmailAuthorizationInProgress = false
         result?.success(
             mapOf(
@@ -541,6 +677,7 @@ class MainActivity : FlutterActivity() {
         val result = pendingGmailAuthorizationResult
         pendingGmailAuthorizationResult = null
         pendingGmailExpectedEmail = null
+        pendingGmailScan = false
         gmailAuthorizationInProgress = false
         result?.error(code, message, null)
     }
