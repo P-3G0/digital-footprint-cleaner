@@ -413,10 +413,10 @@ class MainActivity : FlutterActivity() {
         result: MethodChannel.Result,
     ) {
         val expectedEmail = call.argument<String>("expectedEmail")?.trim()
-        val maxMessages = call.argument<Int>("maxMessages") ?: 100
+        val maxMessages = call.argument<Int>("maxMessages") ?: 500
         val lookbackDays = call.argument<Int>("lookbackDays") ?: 365
         if (expectedEmail.isNullOrBlank() || !expectedEmail.contains("@") ||
-            maxMessages !in 1..100 || lookbackDays !in 1..365
+            maxMessages !in 1..500 || lookbackDays !in 1..365
         ) {
             result.error(
                 "invalid_arguments",
