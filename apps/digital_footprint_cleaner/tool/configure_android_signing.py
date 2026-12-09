@@ -119,17 +119,25 @@ def configure() -> bool:
             "    }\n\n"
         )
         gradle = gradle[:build_types.start()] + signing_block + gradle[build_types.start():]
-        release_block = re.search(r"(?m)^\s*release\s*\{", gradle)
-        if release_block is None:
-            fail("could not locate release buildType in Kotlin Gradle file")
-        line_end = gradle.find("\n", release_block.end())
-        if line_end < 0:
-            fail("malformed release buildType block")
-        gradle = (
-            gradle[: line_end + 1]
-            + '            signingConfig = signingConfigs.getByName("release")\n'
-            + gradle[line_end + 1 :]
+        release_pattern = re.compile(
+            r"(?ms)(^[ \\t]*release\\s*\\{[ \\t]*\\n)(.*?)(^[ \\t]*\\})"
         )
+        release_match = release_pattern.search(gradle)
+        if release_match is None:
+            fail("could not locate release buildType in Kotlin Gradle file")
+        release_body = release_match.group(2)
+        stable_line = '            signingConfig = signingConfigs.getByName("release")'
+        signing_line = re.compile(r"(?m)^[ \\t]*signingConfig\\s*=.*$")
+        if signing_line.search(release_body):
+            release_body = signing_line.sub(stable_line, release_body)
+        else:
+            release_body = stable_line + "\\n" + release_body
+        gradle = (
+            gradle[: release_match.start(2)]
+            + release_body
+            + gradle[release_match.end(2):]
+        )
+
     else:
         properties_block = (
             "\ndef keystoreProperties = new Properties()\n"
@@ -157,13 +165,24 @@ def configure() -> bool:
             "    }\n\n"
         )
         gradle = gradle[:build_types.start()] + signing_block + gradle[build_types.start():]
-        release_block = re.search(r"(?m)^\s*release\s*\{", gradle)
-        if release_block is None:
+        release_pattern = re.compile(
+            r"(?ms)(^[ \\t]*release\\s*\\{[ \\t]*\\n)(.*?)(^[ \\t]*\\})"
+        )
+        release_match = release_pattern.search(gradle)
+        if release_match is None:
             fail("could not locate release buildType in Groovy Gradle file")
-        line_end = gradle.find("\n", release_block.end())
-        if line_end < 0:
-            fail("malformed release buildType block")
-        gradle = gradle[: line_end + 1] + "            signingConfig signingConfigs.release\n" + gradle[line_end + 1 :]
+        release_body = release_match.group(2)
+        stable_line = "            signingConfig signingConfigs.release"
+        signing_line = re.compile(r"(?m)^[ \\t]*signingConfig\\s+.*$")
+        if signing_line.search(release_body):
+            release_body = signing_line.sub(stable_line, release_body)
+        else:
+            release_body = stable_line + "\\n" + release_body
+        gradle = (
+            gradle[: release_match.start(2)]
+            + release_body
+            + gradle[release_match.end(2):]
+        )
 
     gradle_path.write_text(gradle, encoding="utf-8")
     print("Configured Android release signing from GitHub Actions secrets.")
