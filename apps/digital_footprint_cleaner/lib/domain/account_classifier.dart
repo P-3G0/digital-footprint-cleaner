@@ -31,10 +31,10 @@ class AccountClassifier {
       // repeated copies of the same signal to inflate the score.
       final weights = <double>[];
       if (matched.any((e) => e.type == EvidenceType.senderDomain)) {
-        weights.add(0.75);
+        weights.add(0.35);
       }
       if (matched.any((e) => e.type == EvidenceType.linkDomain)) {
-        weights.add(0.65);
+        weights.add(0.25);
       }
       final confidence = (1 -
               weights.fold<double>(
