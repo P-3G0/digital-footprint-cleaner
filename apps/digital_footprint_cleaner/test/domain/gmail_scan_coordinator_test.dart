@@ -115,6 +115,7 @@ void main() {
     expect(result, isNull);
     expect(await repository.getAll(), isEmpty);
   });
+
   test('rejects invalid mailbox before contacting the scanner', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       const GmailSenderScanBatch(scannedMessageCount: 0, senderDomains: []),
@@ -175,7 +176,8 @@ void main() {
     final result = await coordinator.scan(verifiedEmail: 'owner@example.test');
 
     expect(result, isNotNull);
-    expect(result!.truncated, isTrue);
-    expect(result.matchedFindings, isEmpty);
+    final completedResult = result!;
+    expect(completedResult.truncated, isTrue);
+    expect(completedResult.matchedFindings, isEmpty);
   });
 }
