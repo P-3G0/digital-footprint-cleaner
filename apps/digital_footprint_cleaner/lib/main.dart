@@ -124,7 +124,18 @@ class _HomeShellState extends State<HomeShell> {
             : (email) => gmailAuthorization!.revokeAccess(email: email),
         onScanGmail: gmailScanCoordinator == null
             ? null
-            : (email) => gmailScanCoordinator!.scan(verifiedEmail: email),
+            : (email) async {
+                final result = await gmailScanCoordinator!.scan(verifiedEmail: email);
+                if (result != null && mounted) {
+                  setState(() {
+                    _pages[1] = AccountsPage(
+                      key: UniqueKey(),
+                      repository: widget.repository,
+                    );
+                  });
+                }
+                return result;
+              },
       ),
       const PrivacyPage(),
     ];
@@ -745,7 +756,7 @@ class _ScanPageState extends State<ScanPage> {
       builder: (context) => AlertDialog(
         title: const Text('Avviare la scansione Gmail?'),
         content: const Text(
-          'La scansione esaminerà al massimo 100 messaggi ricevuti negli ultimi 365 giorni. '
+          'La scansione esaminerà al massimo 100 messaggi degli ultimi 365 giorni. '
           'Verranno richiesti soltanto dominio del mittente e data del messaggio: '
           'non saranno letti o salvati corpi, oggetti o indirizzi completi dei mittenti. '
           'I risultati aggregati saranno salvati localmente su questo dispositivo. '
