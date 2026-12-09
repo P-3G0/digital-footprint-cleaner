@@ -700,9 +700,9 @@ class _ScanPageState extends State<ScanPage> {
       builder: (context) => AlertDialog(
         title: const Text('Revocare l’accesso Google?'),
         content: const Text(
-          'Google revocherà tutte le autorizzazioni concesse a questa app, '
-          'non soltanto Gmail. Per riutilizzare le funzioni Google dovrai '
-          'autorizzare nuovamente l’accesso.',
+          'Google revocherà il permesso di lettura Gmail concesso a questa app. '
+          'La verifica dell’identità Google è separata e non viene revocata '
+          'da questa azione.',
         ),
         actions: [
           TextButton(
@@ -730,7 +730,7 @@ class _ScanPageState extends State<ScanPage> {
         _identity = null;
         _gmailGrant = null;
         _emailController.clear();
-        _message = 'Autorizzazioni Google revocate. Per riconnettere l’account sarà necessario concedere nuovamente i permessi.';
+        _message = 'Autorizzazione Gmail revocata. Per leggere nuovamente Gmail dovrai concedere di nuovo il permesso.';
         _isError = false;
       });
     } on PlatformException catch (_) {
@@ -916,7 +916,7 @@ class _ScanPageState extends State<ScanPage> {
                           ? null
                           : _revokeGmailAccess,
                       icon: const Icon(Icons.block_outlined),
-                      label: const Text('Revoca autorizzazioni Google'),
+                      label: const Text('Revoca autorizzazione Gmail'),
                     ),
                   ],
                 ),
