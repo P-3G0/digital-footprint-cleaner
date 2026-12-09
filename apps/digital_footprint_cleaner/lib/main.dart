@@ -798,8 +798,31 @@ class _ScanPageState extends State<ScanPage> {
     } on PlatformException catch (error) {
       if (!mounted) return;
       final diagnosticCode = RegExp(
-        r'^gmail_scan_(list|message_metadata)_(network_error|http_[1-5][0-9]{2})$|^gmail_scan_unexpected_error
-      setState(() { _message = 'Scansione non completata (codice: $code). Nessun risultato parziale è stato salvato.'; _isError = true; });
+        r'gmail_scan_(list|message_metadata)_(network_error|http_[1-5][0-9]{2})|gmail_scan_unexpected_error',
+      );
+      const safeCodes = <String>{
+        'invalid_arguments',
+        'already_in_progress',
+        'authorization_failed',
+        'authorization_unavailable',
+        'authorization_launch_failed',
+        'authorization_resolution_missing',
+        'authorization_state_missing',
+        'authorization_result_invalid',
+        'scope_not_granted',
+        'missing_access_token',
+        'account_mismatch',
+        'gmail_scan_failed',
+        'gmail_scan_unexpected_error',
+      };
+      final code = safeCodes.contains(error.code) ||
+              diagnosticCode.hasMatch(error.code)
+          ? error.code
+          : 'scan_error';
+      setState(() {
+        _message = 'Scansione non completata (codice: $code). Nessun risultato parziale è stato salvato.';
+        _isError = true;
+      });
     } on Exception catch (_) {
       if (!mounted) return;
       setState(() { _message = 'Scansione non completata. Nessun risultato parziale è stato salvato.'; _isError = true; });
