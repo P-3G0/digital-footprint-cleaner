@@ -12,6 +12,21 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  test('returns null when the user cancels the Gmail scan consent flow', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => <String, Object?>{
+              'authorized': false,
+              'cancelled': true,
+              'senderDomains': <Object>[],
+            });
+
+    final provider = AndroidGmailAuthorizationProvider(channel: channel);
+    expect(
+      await provider.scanSenderMetadata(expectedEmail: 'owner@example.com'),
+      isNull,
+    );
+  });
+
   test('requests bounded native scan and returns only sender aggregates', () async {
     MethodCall? capturedCall;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
