@@ -18,14 +18,13 @@ import 'domain/gmail_scan_coordinator.dart';
 import 'data/android_gmail_sender_metadata_scanner.dart';
 
 class _DfcPalette {
-  static const nightBlue = Color(0xFF101A35);
-  static const blue = Color(0xFF263B70);
-  static const deepViolet = Color(0xFF5545A8);
-  static const violet = Color(0xFF8065D9);
-  static const lavender = Color(0xFFA9A1FF);
-  static const iceBlue = Color(0xFF76C9F5);
-  static const paleLavender = Color(0xFFD4D9FF);
-  static const nearWhite = Color(0xFFF0F2FF);
+  static const nightBlue = Color(0xFF071329);
+  static const blue = Color(0xFF087BFA);
+  static const cyan = Color(0xFF00E5F5);
+  static const violet = Color(0xFF5427E8);
+  static const magenta = Color(0xFFD000E8);
+  static const paleLavender = Color(0xFFD9E8FF);
+  static const nearWhite = Color(0xFFF4FAFF);
 }
 
 void main() {
@@ -57,9 +56,9 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
           brightness: Brightness.dark,
           primary: _DfcPalette.violet,
           onPrimary: _DfcPalette.nearWhite,
-          secondary: _DfcPalette.iceBlue,
+          secondary: _DfcPalette.cyan,
           onSecondary: _DfcPalette.nightBlue,
-          tertiary: _DfcPalette.lavender,
+          tertiary: _DfcPalette.magenta,
           onTertiary: _DfcPalette.nightBlue,
           error: _DfcPalette.paleLavender,
           onError: _DfcPalette.nightBlue,
@@ -67,7 +66,7 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
           onSurface: _DfcPalette.nearWhite,
           surfaceContainerHighest: _DfcPalette.blue,
           onSurfaceVariant: _DfcPalette.paleLavender,
-          outline: _DfcPalette.deepViolet,
+          outline: _DfcPalette.magenta,
         ),
         useMaterial3: true,
         scaffoldBackgroundColor: _DfcPalette.nightBlue,
@@ -78,11 +77,11 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
         ),
         navigationBarTheme: const NavigationBarThemeData(
           backgroundColor: _DfcPalette.nightBlue,
-          indicatorColor: _DfcPalette.deepViolet,
+          indicatorColor: _DfcPalette.violet,
         ),
         navigationRailTheme: const NavigationRailThemeData(
           backgroundColor: _DfcPalette.nightBlue,
-          indicatorColor: _DfcPalette.deepViolet,
+          indicatorColor: _DfcPalette.violet,
         ),
         cardTheme: const CardThemeData(
           color: _DfcPalette.blue,
@@ -90,40 +89,40 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
           elevation: 0,
           margin: EdgeInsets.zero,
         ),
-        dividerColor: _DfcPalette.deepViolet,
+        dividerColor: _DfcPalette.violet,
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: _DfcPalette.nightBlue,
           labelStyle: const TextStyle(color: _DfcPalette.paleLavender),
-          prefixIconColor: _DfcPalette.lavender,
+          prefixIconColor: _DfcPalette.cyan,
           focusedBorder: OutlineInputBorder(
             borderSide: BorderSide(color: _DfcPalette.violet, width: 1.6),
           ),
           enabledBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: _DfcPalette.deepViolet),
+            borderSide: BorderSide(color: _DfcPalette.violet),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
             backgroundColor: _DfcPalette.violet,
             foregroundColor: _DfcPalette.nearWhite,
-            disabledBackgroundColor: _DfcPalette.deepViolet,
+            disabledBackgroundColor: _DfcPalette.magenta,
             disabledForegroundColor: _DfcPalette.paleLavender,
           ),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
             foregroundColor: _DfcPalette.paleLavender,
-            side: const BorderSide(color: _DfcPalette.deepViolet),
+            side: const BorderSide(color: _DfcPalette.violet),
           ),
         ),
         textButtonTheme: TextButtonThemeData(
-          style: TextButton.styleFrom(foregroundColor: _DfcPalette.lavender),
+          style: TextButton.styleFrom(foregroundColor: _DfcPalette.cyan),
         ),
         chipTheme: const ChipThemeData(
           backgroundColor: _DfcPalette.blue,
-          selectedColor: _DfcPalette.deepViolet,
-          side: BorderSide(color: _DfcPalette.deepViolet),
+          selectedColor: _DfcPalette.violet,
+          side: BorderSide(color: _DfcPalette.violet),
           labelStyle: TextStyle(color: _DfcPalette.nearWhite),
           secondaryLabelStyle: TextStyle(color: _DfcPalette.nearWhite),
         ),
@@ -156,7 +155,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [_DfcPalette.nightBlue, _DfcPalette.blue, _DfcPalette.nightBlue],
+            colors: [_DfcPalette.nightBlue, _DfcPalette.violet, _DfcPalette.blue, _DfcPalette.nightBlue],
           ),
         ),
         child: SafeArea(
@@ -173,7 +172,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                       decoration: BoxDecoration(
                         color: _DfcPalette.blue,
                         borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: _DfcPalette.deepViolet),
+                        border: Border.all(color: _DfcPalette.cyan),
                         boxShadow: [
                           BoxShadow(
                             color: colors.primary.withValues(alpha: 0.12),
@@ -230,7 +229,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                       'Privacy first · Analisi controllata · Dati locali',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: _DfcPalette.lavender,
+                        color: _DfcPalette.cyan,
                       ),
                     ),
                   ],
@@ -517,7 +516,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.privacy_tip_outlined, color: _DfcPalette.iceBlue),
+                    const Icon(Icons.privacy_tip_outlined, color: _DfcPalette.cyan),
                     const SizedBox(width: 12),
                     const Expanded(
                       child: Text(
@@ -668,7 +667,7 @@ class _AccountsPageState extends State<AccountsPage> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.check_circle_outline, color: _DfcPalette.iceBlue),
+                      const Icon(Icons.check_circle_outline, color: _DfcPalette.cyan),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -687,7 +686,7 @@ class _AccountsPageState extends State<AccountsPage> {
                     const Text(
                       'Limite raggiunto: sono stati analizzati al massimo 500 messaggi. '
                       'I risultati mostrati si riferiscono a questo campione, non necessariamente a tutta la casella.',
-                      style: TextStyle(color: _DfcPalette.lavender),
+                      style: TextStyle(color: _DfcPalette.cyan),
                     ),
                   ] else ...[
                     const SizedBox(height: 8),
@@ -796,8 +795,8 @@ class _AccountFindingCard extends StatelessWidget {
       FindingStatus.dismissed => 'Escluso',
     };
     final statusColor = switch (finding.status) {
-      FindingStatus.needsReview => _DfcPalette.lavender,
-      FindingStatus.confirmed => _DfcPalette.iceBlue,
+      FindingStatus.needsReview => _DfcPalette.cyan,
+      FindingStatus.confirmed => _DfcPalette.cyan,
       FindingStatus.dismissed => _DfcPalette.paleLavender,
     };
 
@@ -1325,7 +1324,7 @@ class _ScanPageState extends State<ScanPage> {
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.verified, color: _DfcPalette.iceBlue),
+                        Icon(Icons.verified, color: _DfcPalette.cyan),
                         SizedBox(width: 8),
                         Text('Consenso Gmail verificato'),
                       ],
@@ -1381,7 +1380,7 @@ class _ScanPageState extends State<ScanPage> {
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.verified, color: _DfcPalette.iceBlue),
+                      Icon(Icons.verified, color: _DfcPalette.cyan),
                       SizedBox(width: 8),
                       Text('Identità verificata'),
                     ],
