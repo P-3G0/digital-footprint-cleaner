@@ -110,10 +110,10 @@ internal class GmailSenderMetadataReader(
 
     private fun getMetadataBatch(ids: List<String>, accessToken: String): List<JSONObject> {
         val results = mutableListOf<JSONObject>()
-        // Deliberately serialize batches (one in flight). Gmail already receives
-        // up to 10 metadata subrequests per HTTP call; parallel batches would
-        // increase quota pressure while rateLimitExceeded is being mitigated.
-        ids.chunked(BATCH_SIZE).forEachIndexed { batchIndex, chunk ->
+        // Deliberately serialize small batches (one HTTP request in flight).
+        // Gmail counts each inner request against quota and can throttle bursts.
+        val batches = ids.chunked(BATCH_SIZE)
+        batches.forEachIndexed { batchIndex, chunk ->
             var attempt = 0
             while (true) {
                 var retryDelayMillis: Long? = null
@@ -237,7 +237,7 @@ internal class GmailSenderMetadataReader(
             // A single batch is serialized, but Gmail processes its inner
             // requests concurrently. Add a pause between batches to smooth
             // per-user request rate instead of producing back-to-back bursts.
-            if (batchIndex < ids.chunked(BATCH_SIZE).size - 1) {
+            if (batchIndex < batches.lastIndex) {
                 try {
                     Thread.sleep(BATCH_INTERVAL_MILLIS)
                 } catch (_: InterruptedException) {
