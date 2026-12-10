@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:url_launcher/url_launcher.dart';
 
 import 'data/account_finding_repository.dart';
 import 'presentation/presentation_logo.dart';
@@ -20,6 +21,7 @@ import 'data/android_gmail_sender_metadata_scanner.dart';
 class _DfcPalette {
   static const nightBlue = Color(0xFF071329);
   static const blue = Color(0xFF087BFA);
+  static const cardBlue = Color(0xFF10294A);
   static const cyan = Color(0xFF00E5F5);
   static const violet = Color(0xFF5427E8);
   static const magenta = Color(0xFFD000E8);
@@ -62,9 +64,9 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
           onTertiary: _DfcPalette.nightBlue,
           error: _DfcPalette.paleLavender,
           onError: _DfcPalette.nightBlue,
-          surface: _DfcPalette.blue,
+          surface: _DfcPalette.cardBlue,
           onSurface: _DfcPalette.nearWhite,
-          surfaceContainerHighest: _DfcPalette.blue,
+          surfaceContainerHighest: _DfcPalette.cardBlue,
           onSurfaceVariant: _DfcPalette.paleLavender,
           outline: _DfcPalette.magenta,
         ),
@@ -84,7 +86,7 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
           indicatorColor: _DfcPalette.violet,
         ),
         cardTheme: const CardThemeData(
-          color: _DfcPalette.blue,
+          color: _DfcPalette.cardBlue,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           margin: EdgeInsets.zero,
@@ -170,9 +172,9 @@ class _AppIntroPageState extends State<AppIntroPage> {
                     Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
-                        color: _DfcPalette.blue,
+                        color: _DfcPalette.cardBlue,
                         borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: _DfcPalette.cyan),
+                        border: Border.all(color: _DfcPalette.magenta),
                         boxShadow: [
                           BoxShadow(
                             color: colors.primary.withValues(alpha: 0.12),
@@ -457,18 +459,21 @@ class _DashboardPageState extends State<DashboardPage> {
                   title: 'Servizi individuati',
                   value: loading ? '…' : '${findings.length}',
                   icon: Icons.language,
+                  iconColor: _DfcPalette.cyan,
                   note: 'Indizi raccolti dalle fonti collegate',
                 ),
                 MetricCard(
                   title: 'Da verificare',
                   value: loading ? '…' : '$review',
                   icon: Icons.fact_check_outlined,
+                  iconColor: _DfcPalette.magenta,
                   note: 'Richiedono una tua decisione',
                 ),
                 MetricCard(
                   title: 'Confermati',
                   value: loading ? '…' : '$confirmed',
                   icon: Icons.verified_outlined,
+                  iconColor: _DfcPalette.blue,
                   note: '$excluded esclusi',
                 ),
               ],
@@ -545,6 +550,7 @@ class MetricCard extends StatelessWidget {
     required this.title,
     required this.value,
     required this.icon,
+    required this.iconColor,
     required this.note,
     super.key,
   });
@@ -552,6 +558,7 @@ class MetricCard extends StatelessWidget {
   final String title;
   final String value;
   final IconData icon;
+  final Color iconColor;
   final String note;
 
   @override
@@ -564,7 +571,7 @@ class MetricCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 28),
+              Icon(icon, size: 28, color: iconColor),
               const SizedBox(height: 14),
               Text(value,
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
@@ -787,6 +794,44 @@ class _AccountFindingCard extends StatelessWidget {
   final VoidCallback onDismiss;
   final VoidCallback onReset;
 
+  Future<void> _openPublicSearch(BuildContext context) async {
+    final query = '${finding.serviceName} ${finding.primaryDomain} account help privacy';
+    final uri = Uri.https('www.google.com', '/search', {'q': query});
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Impossibile aprire il browser.')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ricerca web non disponibile su questo dispositivo.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openDeletionSearch(BuildContext context) async {
+    final query = '${finding.serviceName} ${finding.primaryDomain} delete account official';
+    final uri = Uri.https('www.google.com', '/search', {'q': query});
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Impossibile aprire il browser.')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ricerca web non disponibile su questo dispositivo.')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final statusLabel = switch (finding.status) {
@@ -846,7 +891,26 @@ class _AccountFindingCard extends StatelessWidget {
                 ),
               if (finding.status != FindingStatus.needsReview)
                 TextButton(onPressed: onReset, child: const Text('Annulla decisione')),
+              OutlinedButton.icon(
+                onPressed: () => _openPublicSearch(context),
+                icon: const Icon(Icons.travel_explore),
+                label: const Text('Ricerca web'),
+              ),
+              TextButton.icon(
+                onPressed: () => _openDeletionSearch(context),
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('Come eliminare account'),
+              ),
             ]),
+            const SizedBox(height: 6),
+            Text(
+              'La ricerca apre il browser e usa solo nome e dominio del servizio, non il tuo indirizzo email. '
+              'I risultati web sono indizi: verifica sempre che il sito sia quello ufficiale. '
+              'Nessun account viene eliminato automaticamente.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: _DfcPalette.paleLavender,
+                  ),
+            ),
           ],
         ),
       ),
