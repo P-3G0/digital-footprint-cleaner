@@ -104,19 +104,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Da verificare').first);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Spotify'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(find.text('Spotify'));
     await tester.pumpAndSettle();
     expect(find.text('Spotify'), findsOneWidget);
     expect(find.text('Dropbox'), findsNothing);
 
-    await tester.scrollUntilVisible(
+    await tester.ensureVisible(
       find.byKey(const Key('account-search-field')),
-      300,
-      scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
     await tester.enterText(
