@@ -271,7 +271,12 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _pages = [
-      const DashboardPage(),
+      DashboardPage(
+        key: UniqueKey(),
+        repository: widget.repository,
+        onOpenAccounts: () => setState(() => _selectedIndex = 1),
+        onOpenScan: () => setState(() => _selectedIndex = 2),
+      ),
       AccountsPage(repository: widget.repository),
       ScanPage(
         onVerify: googleIdentityLinker == null
@@ -395,85 +400,143 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
-class DashboardPage extends StatelessWidget {
-  const DashboardPage({super.key});
+class DashboardPage extends StatefulWidget {
+  const DashboardPage({
+    required this.repository,
+    required this.onOpenAccounts,
+    required this.onOpenScan,
+    super.key,
+  });
+
+  final AccountFindingRepository repository;
+  final VoidCallback onOpenAccounts;
+  final VoidCallback onOpenScan;
+
+  @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
+  late Future<List<AccountFinding>> _findingsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _findingsFuture = widget.repository.getAll();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Text(
-          'Riprendi il controllo della tua impronta digitale.',
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Individua i servizi online collegati alla tua casella email. '
-          'I dati di questa anteprima sono dimostrativi.',
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
-        const SizedBox(height: 24),
-        const Wrap(
-          spacing: 16,
-          runSpacing: 16,
+    return FutureBuilder<List<AccountFinding>>(
+      future: _findingsFuture,
+      builder: (context, snapshot) {
+        final findings = snapshot.data ?? const <AccountFinding>[];
+        final review = findings.where((f) => f.status == FindingStatus.needsReview).length;
+        final confirmed = findings.where((f) => f.status == FindingStatus.confirmed).length;
+        final excluded = findings.where((f) => f.status == FindingStatus.dismissed).length;
+        final loading = snapshot.connectionState == ConnectionState.waiting;
+        return ListView(
+          padding: const EdgeInsets.all(24),
           children: [
-            MetricCard(
-              title: 'Account individuati',
-              value: '—',
-              icon: Icons.language,
-              note: 'In attesa della prima scansione',
+            Text(
+              'La tua impronta digitale, sotto controllo.',
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
             ),
-            MetricCard(
-              title: 'Da verificare',
-              value: '—',
-              icon: Icons.fact_check_outlined,
-              note: 'Nessun dato ancora disponibile',
+            const SizedBox(height: 8),
+            Text(
+              'Qui trovi lo stato delle verifiche e puoi riprendere da dove eri rimasto.',
+              style: Theme.of(context).textTheme.bodyLarge,
             ),
-            MetricCard(
-              title: 'Rischi rilevati',
-              value: '—',
-              icon: Icons.shield_outlined,
-              note: 'Analisi non ancora eseguita',
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
               children: [
-                Text('Inizia in sicurezza',
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                const Text(
-                  'La verifica dell’identità Google e il consenso Gmail sono '
-                  'separati dalla scansione. La scansione dei soli metadati '
-                  'è limitata e si avvia esclusivamente con una conferma esplicita.',
+                MetricCard(
+                  title: 'Servizi individuati',
+                  value: loading ? '…' : '${findings.length}',
+                  icon: Icons.language,
+                  note: 'Indizi raccolti dalle fonti collegate',
                 ),
-                const SizedBox(height: 16),
-                const Row(
+                MetricCard(
+                  title: 'Da verificare',
+                  value: loading ? '…' : '$review',
+                  icon: Icons.fact_check_outlined,
+                  note: 'Richiedono una tua decisione',
+                ),
+                MetricCard(
+                  title: 'Confermati',
+                  value: loading ? '…' : '$confirmed',
+                  icon: Icons.verified_outlined,
+                  note: '$excluded esclusi',
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.privacy_tip_outlined),
-                    SizedBox(width: 8),
-                    Expanded(
+                    Text('Continua', style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Controlla i servizi individuati oppure avvia una nuova scansione Gmail. '
+                      'La scansione parte solo dopo il tuo consenso esplicito.',
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          key: const Key('dashboard-open-accounts'),
+                          onPressed: widget.onOpenAccounts,
+                          icon: const Icon(Icons.language),
+                          label: const Text('Rivedi account'),
+                        ),
+                        OutlinedButton.icon(
+                          key: const Key('dashboard-open-scan'),
+                          onPressed: widget.onOpenScan,
+                          icon: const Icon(Icons.manage_search),
+                          label: const Text('Nuova scansione'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.privacy_tip_outlined, color: _DfcPalette.iceBlue),
+                    const SizedBox(width: 12),
+                    const Expanded(
                       child: Text(
-                        'Progettato con approccio local-first: '
-                        'i contenuti delle email non devono essere inviati '
-                        'al nostro server.',
+                        'Privacy: l’app analizza metadati limitati. Non legge il contenuto delle email '
+                        'e non rimuove account dai servizi esterni.',
                       ),
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
-      ],
+            if (snapshot.hasError)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Non è stato possibile caricare il riepilogo locale.'),
+              ),
+          ],
+        );
+      },
     );
   }
 }
