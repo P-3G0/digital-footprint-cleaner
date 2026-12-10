@@ -113,6 +113,12 @@ void main() {
     expect(find.text('Spotify'), findsOneWidget);
     expect(find.text('Dropbox'), findsNothing);
 
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('account-search-field')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('account-search-field')),
       'dominio-che-non-esiste.test',
