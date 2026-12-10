@@ -115,3 +115,13 @@ Ogni risultato multi-fonte deve includere almeno: nome/dominio candidato, fonte,
 6. Aggiungere importazione locale e facoltativa dei dati browser, senza acquisire password.
 
 Questa sezione è una roadmap approvata; non implica che i connettori siano già implementati o che siano disponibili API per ogni fonte.
+
+## 10. Ricerca web assistita e gestione account — stato implementativo
+
+- La scheda Account può avviare una ricerca web manuale per singolo servizio usando esclusivamente nome e dominio del servizio.
+- La ricerca non invia l'indirizzo email, token, contenuti o identificatori personali al motore di ricerca.
+- La ricerca di istruzioni di eliminazione è una ricerca di supporto, non un collegamento già verificato: l'utente deve controllare dominio, titolare del sito e autenticità della procedura prima di seguire istruzioni.
+- I comandi Conferma ed Escludi modificano soltanto lo stato locale del risultato. Non cancellano account, non revocano OAuth e non modificano dati presso servizi terzi.
+- Non è implementata alcuna cancellazione automatica di account.
+- Una ricerca pubblica che utilizzi indirizzi email o altri identificatori personali richiede un flusso separato con informativa sul provider destinatario, consenso specifico e scelta esplicita dell'identificatore. Non deve essere aggiunta alla ricerca per nome/dominio.
+- L'importazione automatica di app collegate a Google, la consultazione automatica di breach e la ricerca cross-web tramite provider API restano connettori futuri e richiedono verifica tecnica, contrattuale e privacy prima dell'attivazione.
