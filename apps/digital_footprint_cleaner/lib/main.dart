@@ -298,7 +298,9 @@ class _HomeShellState extends State<HomeShell> {
                     _pages[1] = AccountsPage(
                       key: UniqueKey(),
                       repository: widget.repository,
+                      scanResult: result,
                     );
+                    _selectedIndex = 1;
                   });
                 }
                 return result;
@@ -518,9 +520,14 @@ class MetricCard extends StatelessWidget {
 }
 
 class AccountsPage extends StatefulWidget {
-  const AccountsPage({required this.repository, super.key});
+  const AccountsPage({
+    required this.repository,
+    this.scanResult,
+    super.key,
+  });
 
   final AccountFindingRepository repository;
+  final GmailScanResult? scanResult;
 
   @override
   State<AccountsPage> createState() => _AccountsPageState();
@@ -588,6 +595,47 @@ class _AccountsPageState extends State<AccountsPage> {
       padding: const EdgeInsets.all(20),
       children: [
         Text('Servizi individuati', style: Theme.of(context).textTheme.headlineSmall),
+        if (widget.scanResult case final result?)
+          Card(
+            margin: const EdgeInsets.only(top: 12, bottom: 12),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.check_circle_outline, color: _DfcPalette.iceBlue),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Scansione completata',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Email analizzate: ${result.scannedMessageCount}'),
+                  Text('Servizi riconosciuti: ${result.matchedFindings.length}'),
+                  Text('Nuovi servizi aggiunti: ${result.newFindingsCount}'),
+                  if (result.truncated) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Limite raggiunto: sono stati analizzati al massimo 500 messaggi. '
+                      'I risultati mostrati si riferiscono a questo campione, non necessariamente a tutta la casella.',
+                      style: TextStyle(color: _DfcPalette.lavender),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Sono mostrati qui sotto tutti i servizi riconosciuti nella scansione.',
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         if (_loadError != null)
           Card(
             child: Padding(
@@ -596,7 +644,12 @@ class _AccountsPageState extends State<AccountsPage> {
             ),
           ),
         const SizedBox(height: 6),
-        const Text('I risultati sono salvati localmente su questo dispositivo. La scansione Gmail è disponibile dalla sezione Scansione, dopo verifica dell’identità, consenso separato e conferma esplicita.'),
+        const Text(
+          'I risultati sono salvati localmente su questo dispositivo. '
+          'Conferma un servizio se riconosci di averlo utilizzato; escludilo '
+          'se l’indizio non ti riguarda. Nessuna delle due azioni modifica '
+          'l’account sul sito esterno o cancella email.',
+        ),
         const SizedBox(height: 16),
         TextField(
           key: const Key('account-search-field'),
@@ -708,6 +761,14 @@ class _AccountFindingCard extends StatelessWidget {
                 child: Text('• ${evidence.description}'),
               ),
             const SizedBox(height: 12),
+            Text(
+              'Conferma: sposta il servizio in “Confermati”. '
+              'Escludi: lo sposta in “Esclusi” e lo toglie dai servizi da verificare.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: _DfcPalette.paleLavender,
+                  ),
+            ),
+            const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 4, children: [
               if (finding.status != FindingStatus.confirmed)
                 OutlinedButton.icon(
