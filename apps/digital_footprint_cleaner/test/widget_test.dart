@@ -23,7 +23,7 @@ void main() {
     await _enterApp(tester, createDemoAccountFindingRepository());
 
     expect(find.text('Panoramica'), findsNWidgets(2));
-    expect(find.text('Account individuati'), findsOneWidget);
+    expect(find.text('Servizi individuati'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Continua'),
       300,
