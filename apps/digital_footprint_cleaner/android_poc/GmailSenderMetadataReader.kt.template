@@ -9,9 +9,9 @@ import java.util.Locale
 import java.util.Base64
 
 /**
- * Bounded Gmail metadata reader. It requests only the From header and
- * internalDate; message bodies, snippets, subjects and IDs never leave this
- * native helper. The access token is supplied per invocation and is not kept.
+ * Bounded Gmail reader. It reads message content only inside this Android
+ * helper to extract link hosts. Bodies, subjects, URLs, snippets, message IDs
+ * and access tokens never cross the Flutter channel or leave the device.
  */
 internal class GmailSenderMetadataReader(
     private val connectionFactory: (URL) -> HttpURLConnection = {
@@ -67,7 +67,7 @@ internal class GmailSenderMetadataReader(
             if (estimatedTotal == null) {
                 val estimate = page.optInt("resultSizeEstimate", 0)
                 estimatedTotal = estimate.takeIf { it > 0 }?.coerceAtMost(maxMessages)
-                onProgress(scanned, estimatedTotal, aggregates.size)
+                onProgress(scanned, estimatedTotal, aggregates.size + linkAggregates.size)
             }
             val messages = page.optJSONArray("messages")
             if (messages == null || messages.length() == 0) {
