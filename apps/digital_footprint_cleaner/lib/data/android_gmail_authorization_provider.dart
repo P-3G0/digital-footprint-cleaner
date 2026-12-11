@@ -28,7 +28,7 @@ class GmailSenderMetadataProgress {
 
   final int scannedMessageCount;
   final int? estimatedMessageCount;
-  final int distinctSenderDomainCount;
+  final int distinctDomainCount;
 }
 
 /// One sender-domain aggregate returned by the native metadata-only scan.
@@ -136,7 +136,7 @@ class AndroidGmailAuthorizationProvider {
           if (event is! Map) return;
           final scanned = event['scannedMessageCount'];
           final estimated = event['estimatedMessageCount'];
-          final domains = event['distinctSenderDomainCount'];
+          final domains = event['distinctDomainCount'];
           if (scanned is! int || domains is! int ||
               (estimated != null && estimated is! int)) {
             return;
