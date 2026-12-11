@@ -67,7 +67,7 @@ internal class GmailSenderMetadataReader(
             if (estimatedTotal == null) {
                 val estimate = page.optInt("resultSizeEstimate", 0)
                 estimatedTotal = estimate.takeIf { it > 0 }?.coerceAtMost(maxMessages)
-                onProgress(scanned, estimatedTotal, aggregates.size + linkAggregates.size)
+                onProgress(scanned, estimatedTotal, (aggregates.keys + linkAggregates.keys).size)
             }
             val messages = page.optJSONArray("messages")
             if (messages == null || messages.length() == 0) {
