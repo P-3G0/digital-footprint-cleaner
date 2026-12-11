@@ -686,8 +686,9 @@ class _AccountsPageState extends State<AccountsPage> {
                   ),
                   const SizedBox(height: 8),
                   Text('Email analizzate: ${result.scannedMessageCount}'),
-                  Text('Servizi riconosciuti: ${result.matchedFindings.length}'),
-                  Text('Nuovi servizi aggiunti: ${result.newFindingsCount}'),
+                  Text('Servizi riconosciuti: ${result.recognizedServiceCount}'),
+                  Text('Domini da verificare: ${result.unclassifiedDomainCount}'),
+                  Text('Nuovi elementi aggiunti: ${result.newFindingsCount}'),
                   if (result.truncated) ...[
                     const SizedBox(height: 8),
                     const Text(
@@ -698,7 +699,7 @@ class _AccountsPageState extends State<AccountsPage> {
                   ] else ...[
                     const SizedBox(height: 8),
                     const Text(
-                      'Sono mostrati qui sotto tutti i servizi riconosciuti nella scansione.',
+                      'Sono mostrati qui sotto i servizi riconosciuti e i domini che richiedono una verifica.',
                     ),
                   ],
                 ],
@@ -1143,7 +1144,7 @@ class _ScanPageState extends State<ScanPage> {
         _scanResult = result;
         _message = result == null
             ? 'Scansione annullata. Nessun risultato è stato salvato.'
-            : 'Scansione completata: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi servizi individuati.';
+            : 'Scansione completata: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi elementi individuati.';
         _isError = false;
       });
     } on PlatformException catch (error) {
@@ -1419,7 +1420,7 @@ class _ScanPageState extends State<ScanPage> {
                     if (_scanResult != null) ...[
                       const SizedBox(height: 12),
                       Text('Email analizzate: ${_scanResult!.scannedMessageCount}${_scanResult!.truncated ? ' (limite raggiunto)' : ''}'),
-                      Text('Servizi distinti riconosciuti: ${_scanResult!.matchedFindings.length} (di cui ${_scanResult!.newFindingsCount} nuovi)'),
+                      Text('Servizi riconosciuti: ${_scanResult!.recognizedServiceCount} · Domini da verificare: ${_scanResult!.unclassifiedDomainCount}'),
                       for (final finding in _scanResult!.matchedFindings)
                         ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.language), title: Text(finding.serviceName), subtitle: Text(finding.primaryDomain), trailing: Text('${(finding.confidence * 100).round()}%')),
                     ],
