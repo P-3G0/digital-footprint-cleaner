@@ -145,7 +145,7 @@ class AndroidGmailAuthorizationProvider {
             GmailSenderMetadataProgress(
               scannedMessageCount: scanned,
               estimatedMessageCount: estimated is int ? estimated : null,
-              distinctSenderDomainCount: domains,
+              distinctDomainCount: domains,
             ),
           );
         },
