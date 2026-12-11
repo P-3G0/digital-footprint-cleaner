@@ -431,7 +431,7 @@ internal class GmailSenderMetadataReader(
         const val INITIAL_BACKOFF_MILLIS = 1000L
         const val MAX_BACKOFF_MILLIS = 30000L
         const val MAX_ENCODED_BODY_CHARS = 700000
-        val URL_REGEX = Regex("https?://[^\\s<>]+", RegexOption.IGNORE_CASE)
+        val URL_REGEX = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
         val REDIRECT_QUERY_KEYS = setOf("url", "u", "target", "redirect", "dest", "destination", "continue", "link")
         val TRACKING_DOMAIN_SUFFIXES = setOf("google-analytics.com", "googletagmanager.com", "doubleclick.net", "facebook.net", "mixpanel.com", "segment.io", "segment.com", "hotjar.com", "optimizely.com", "sentry.io", "mailchimp.com", "sendgrid.net", "amazonses.com", "mailgun.org", "mandrillapp.com", "sparkpostmail.com", "postmarkapp.com", "klaviyomail.com")
         val RETRYABLE_ERROR_REASONS = setOf(
