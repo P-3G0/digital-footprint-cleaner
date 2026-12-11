@@ -35,7 +35,7 @@ void main() {
   );
   const classifier = AccountClassifier(catalog: [service]);
 
-  test('requests bounded metadata and persists only classified domain evidence', () async {
+  test('requests bounded metadata and preserves both catalog and unknown domains', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       GmailSenderScanBatch(
         scannedMessageCount: 3,
@@ -67,13 +67,49 @@ void main() {
     expect(scanner.receivedMaxMessages, 500);
     expect(scanner.receivedLookbackDays, 365);
     expect(result.scannedMessageCount, 3);
+    expect(result.matchedFindings, hasLength(2));
+    expect(result.newFindingsCount, 2);
+    final recognized = result.matchedFindings.firstWhere(
+      (finding) => finding.primaryDomain == 'example.test',
+    );
+    expect(recognized.evidence.single.observedValue, 'mail.example.test');
+    expect(recognized.evidence.single.description, contains('2 messaggi'));
+    final unknown = result.matchedFindings.firstWhere(
+      (finding) => finding.primaryDomain == 'unrelated.invalid',
+    );
+    expect(unknown.category, 'Dominio mittente - da verificare');
+    expect(unknown.confidence, 0.15);
+    expect(await repository.getAll(), hasLength(2));
+  });
+
+
+  test('labels known email delivery infrastructure separately from accounts', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(
+        scannedMessageCount: 2,
+        senderDomains: [
+          GmailSenderDomainAggregate(
+            domain: 'sendgrid.net',
+            messageCount: 2,
+          ),
+        ],
+      ),
+    );
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: repository,
+    );
+
+    final result = (await coordinator.scan(
+      verifiedEmail: 'owner@example.test',
+    ))!;
+
     expect(result.matchedFindings, hasLength(1));
-    expect(result.newFindingsCount, 1);
-    expect(result.matchedFindings.single.primaryDomain, 'example.test');
-    expect(result.matchedFindings.single.evidence.single.observedValue,
-        'mail.example.test');
-    expect(result.matchedFindings.single.evidence.single.description,
-        contains('2 messaggi'));
+    expect(result.matchedFindings.single.category,
+        'Infrastruttura email - da verificare');
+    expect(result.matchedFindings.single.confidence, 0.05);
     expect(await repository.getAll(), hasLength(1));
   });
 
