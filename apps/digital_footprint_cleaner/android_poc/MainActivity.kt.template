@@ -622,6 +622,13 @@ class MainActivity : FlutterActivity() {
                                                     "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
                                                 )
                                             },
+                                            "linkDomains" to batch.linkDomains.map { item ->
+                                                mapOf(
+                                                    "domain" to item.domain,
+                                                    "messageCount" to item.messageCount,
+                                                    "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
+                                                )
+                                            },
                                         ),
                                     )
                                 }
@@ -641,7 +648,7 @@ class MainActivity : FlutterActivity() {
                                 runOnUiThread {
                                     finishGmailAuthorizationWithError(
                                         failureCode,
-                                        "Gmail sender metadata could not be scanned.",
+                                        "Gmail message metadata and links could not be scanned.",
                                     )
                                 }
                             }
