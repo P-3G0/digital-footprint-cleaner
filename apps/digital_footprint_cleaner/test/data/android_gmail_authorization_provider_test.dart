@@ -18,6 +18,7 @@ void main() {
               'authorized': false,
               'cancelled': true,
               'senderDomains': <Object>[],
+              'linkDomains': <Object>[],
             });
 
     final provider = AndroidGmailAuthorizationProvider(channel: channel);
@@ -43,6 +44,13 @@ void main() {
             'latestMessageAtEpochMillis': 1796812800000,
           },
         ],
+        'linkDomains': <Object>[
+          <String, Object?>{
+            'domain': 'service.example',
+            'messageCount': 1,
+            'latestMessageAtEpochMillis': 1796812800000,
+          },
+        ],
       };
     });
 
@@ -65,6 +73,8 @@ void main() {
     expect(result.senderDomains.single.domain, 'example.org');
     expect(result.senderDomains.single.messageCount, 2);
     expect(result.senderDomains.single.latestMessageAt, isNotNull);
+    expect(result.linkDomains.single.domain, 'service.example');
+    expect(result.linkDomains.single.messageCount, 1);
   });
 
   test('rejects scan bounds outside privacy limits before native call', () async {
@@ -95,6 +105,7 @@ void main() {
         'scannedMessageCount': 500,
         'truncated': true,
         'senderDomains': <Object>[],
+              'linkDomains': <Object>[],
       };
     });
 
@@ -121,6 +132,7 @@ void main() {
                   'messageCount': 1,
                 },
               ],
+              'linkDomains': <Object>[],
             });
 
     final provider = AndroidGmailAuthorizationProvider(channel: channel);
