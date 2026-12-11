@@ -6,7 +6,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
-import java.util.Base64
+import android.util.Base64
 
 /**
  * Bounded Gmail reader. It reads message content only inside this Android
@@ -293,7 +293,7 @@ internal class GmailSenderMetadataReader(
         collectTextParts(payload, parts)
         for (encoded in parts) {
             if (encoded.isBlank() || encoded.length > MAX_ENCODED_BODY_CHARS) continue
-            val body = try { String(Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8) }
+            val body = try { String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8) }
                 catch (_: IllegalArgumentException) { continue }
             val normalizedBody = body.replace("&amp;", "&")
             for (match in URL_REGEX.findAll(normalizedBody)) {
