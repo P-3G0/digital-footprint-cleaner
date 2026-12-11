@@ -65,6 +65,9 @@ class GmailScanResult {
   });
 
   final int scannedMessageCount;
+
+  /// Includes catalog matches and explicitly labelled unclassified domains.
+  /// A sender-domain observation alone is never proof of account ownership.
   final List<AccountFinding> matchedFindings;
   final int newFindingsCount;
   final bool truncated;
@@ -84,6 +87,26 @@ class GmailScanCoordinator {
 
   static const int maxMessagesPerScan = 500;
   static const int lookbackDays = 365;
+
+  // These domains are common email delivery/marketing infrastructure. They
+  // remain visible for review, but are never labelled as a discovered account.
+  static const Set<String> _mailInfrastructureDomains = {
+    'sendgrid.net',
+    'sendgrid.com',
+    'mailchimp.com',
+    'list-manage.com',
+    'amazonses.com',
+    'mailgun.org',
+    'mailgun.com',
+    'mandrillapp.com',
+    'sparkpostmail.com',
+    'sparkpost.com',
+    'constantcontact.com',
+    'hubspotemail.net',
+    'postmarkapp.com',
+    'klaviyomail.com',
+    ' getresponse.com',
+  };
 
   final GmailSenderMetadataScanner _scanner;
   final AccountClassifier _classifier;
@@ -138,7 +161,7 @@ class GmailScanCoordinator {
           type: EvidenceType.senderDomain,
           description:
               'Dominio mittente osservato in ${aggregate.messageCount} messaggi '
-              'nell’ultimo anno',
+              'nell’ultimo anno; non costituisce prova di registrazione',
           observedAt: aggregate.latestMessageAt,
           observedValue: domain,
         ),
@@ -146,6 +169,32 @@ class GmailScanCoordinator {
     }
 
     final findings = _classifier.classify(evidence);
+    final classifiedEvidenceValues = findings
+        .expand((finding) => finding.evidence)
+        .map((item) => _normalizeDomain(item.observedValue ?? ''))
+        .whereType<String>()
+        .toSet();
+
+    // Preserve every syntactically valid sender domain that the catalog does
+    // not recognize. Keep mail vendors separate from possible service domains.
+    for (final item in evidence) {
+      final domain = _normalizeDomain(item.observedValue ?? '');
+      if (domain == null || classifiedEvidenceValues.contains(domain)) continue;
+
+      final isInfrastructure = _isMailInfrastructureDomain(domain);
+      findings.add(
+        AccountFinding(
+          serviceName: domain,
+          primaryDomain: domain,
+          category: isInfrastructure
+              ? 'Infrastruttura email - da verificare'
+              : 'Dominio mittente - da verificare',
+          confidence: isInfrastructure ? 0.05 : 0.15,
+          evidence: [item],
+        ),
+      );
+    }
+
     final existing = await _repository.getAll();
     final knownDomains = existing
         .map((finding) => finding.primaryDomain.toLowerCase())
@@ -166,12 +215,18 @@ class GmailScanCoordinator {
     );
   }
 
+  bool _isMailInfrastructureDomain(String domain) {
+    return _mailInfrastructureDomains.any(
+      (candidate) => domain == candidate || domain.endsWith('.$candidate'),
+    );
+  }
+
   bool _isValidEmailShape(String email) {
     final at = email.indexOf('@');
     return at > 0 &&
         at == email.lastIndexOf('@') &&
         _normalizeDomain(email.substring(at + 1)) != null &&
-        !email.contains(RegExp(r'\s'));
+        !email.contains(RegExp(r'\\s'));
   }
 
   String? _normalizeDomain(String input) {
