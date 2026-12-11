@@ -289,15 +289,20 @@ internal class GmailSenderMetadataReader(
     private fun extractLinkDomains(message: JSONObject): Set<String> {
         val found = linkedSetOf<String>()
         val payload = message.optJSONObject("payload") ?: return found
-        val parts = mutableListOf<String>()
+        val parts = mutableListOf<Pair<String, String>>()
         collectTextParts(payload, parts)
-        for (encoded in parts) {
+        for ((mime, encoded) in parts) {
             if (encoded.isBlank() || encoded.length > MAX_ENCODED_BODY_CHARS) continue
             val body = try { String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8) }
                 catch (_: IllegalArgumentException) { continue }
             val normalizedBody = body.replace("&amp;", "&")
-            for (match in URL_REGEX.findAll(normalizedBody)) {
-                var candidate = match.value.trimEnd('.', ',', ';', ')', ']', '}')
+            val candidates = if (mime == "text/html") {
+                HTML_HREF_REGEX.findAll(normalizedBody).map { it.groupValues[1] }
+            } else {
+                URL_REGEX.findAll(normalizedBody).map { it.value }
+            }
+            for (rawCandidate in candidates) {
+                var candidate = rawCandidate.trimEnd('.', ',', ';', ')', ']', '}')
                 val parsed = try { URL(candidate) } catch (_: Exception) { continue }
                 val destination = parsed.query.orEmpty().split('&').firstNotNullOfOrNull { item ->
                     val key = item.substringBefore('=').lowercase(Locale.ROOT)
@@ -312,11 +317,11 @@ internal class GmailSenderMetadataReader(
         return found
     }
 
-    private fun collectTextParts(part: JSONObject, output: MutableList<String>) {
+    private fun collectTextParts(part: JSONObject, output: MutableList<Pair<String, String>>) {
         val mime = part.optString("mimeType").lowercase(Locale.ROOT)
         if (mime == "text/plain" || mime == "text/html") {
             val data = part.optJSONObject("body")?.optString("data").orEmpty()
-            if (data.isNotBlank()) output.add(data)
+            if (data.isNotBlank()) output.add(mime to data)
         }
         val children = part.optJSONArray("parts") ?: return
         for (i in 0 until children.length()) {
@@ -432,6 +437,7 @@ internal class GmailSenderMetadataReader(
         const val MAX_BACKOFF_MILLIS = 30000L
         const val MAX_ENCODED_BODY_CHARS = 700000
         val URL_REGEX = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
+        val HTML_HREF_REGEX = Regex("""(?is)href\\s*=\\s*["'](https?://[^"']+)["']""")
         val REDIRECT_QUERY_KEYS = setOf("url", "u", "target", "redirect", "dest", "destination", "continue", "link")
         val TRACKING_DOMAIN_SUFFIXES = setOf("google-analytics.com", "googletagmanager.com", "doubleclick.net", "facebook.net", "mixpanel.com", "segment.io", "segment.com", "hotjar.com", "optimizely.com", "sentry.io", "mailchimp.com", "sendgrid.net", "amazonses.com", "mailgun.org", "mandrillapp.com", "sparkpostmail.com", "postmarkapp.com", "klaviyomail.com")
         val RETRYABLE_ERROR_REASONS = setOf(
