@@ -1114,9 +1114,8 @@ class _ScanPageState extends State<ScanPage> {
         title: const Text('Avviare la scansione Gmail?'),
         content: const Text(
           'La scansione esaminerà al massimo 500 messaggi degli ultimi 365 giorni, in tutta la casella Gmail: posta in arrivo, archivio ed etichette, inclusi Spam e Cestino. '
-          'Verranno richiesti soltanto dominio del mittente e data del messaggio: '
-          'non saranno letti o salvati corpi, oggetti o indirizzi completi dei mittenti. '
-          'I risultati aggregati saranno salvati localmente su questo dispositivo. '
+          'Per ogni messaggio verranno letti mittente, data e parti testuali/HTML necessarie a estrarre i domini dei link. Questa elaborazione avviene sul dispositivo: corpi, oggetti, indirizzi completi e URL non vengono salvati né inviati al backend. '
+          'Saranno salvati localmente soltanto i domini aggregati e le relative evidenze. '
           'Google potrebbe chiedere nuovamente il consenso.',
         ),
         actions: [
@@ -1533,7 +1532,7 @@ class _GmailScanProgressCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Domini mittente distinti rilevati: ${progress.distinctSenderDomainCount}',
+              'Domini distinti rilevati (mittenti e link): ${progress.distinctSenderDomainCount}',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: colors.tertiary,
                   ),
