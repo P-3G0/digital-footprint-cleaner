@@ -44,6 +44,19 @@ class GmailSenderDomainAggregate {
   final DateTime? latestMessageAt;
 }
 
+/// A link-domain aggregate extracted from message bodies on Android.
+class GmailLinkDomainAggregate {
+  const GmailLinkDomainAggregate({
+    required this.domain,
+    required this.messageCount,
+    this.latestMessageAt,
+  });
+
+  final String domain;
+  final int messageCount;
+  final DateTime? latestMessageAt;
+}
+
 /// Bounded Gmail scan result. No message identifiers or message content exist
 /// in this model or cross the platform channel.
 class GmailSenderMetadataScan {
@@ -52,12 +65,14 @@ class GmailSenderMetadataScan {
     required this.scannedMessageCount,
     required this.truncated,
     required this.senderDomains,
+    required this.linkDomains,
   });
 
   final String authorizedEmail;
   final int scannedMessageCount;
   final bool truncated;
   final List<GmailSenderDomainAggregate> senderDomains;
+  final List<GmailLinkDomainAggregate> linkDomains;
 }
 
 /// Android bridge for Google AuthorizationClient.
@@ -162,13 +177,15 @@ class AndroidGmailAuthorizationProvider {
     final scanned = response['scannedMessageCount'];
     final truncated = response['truncated'];
     final rawDomains = response['senderDomains'];
+    final rawLinkDomains = response['linkDomains'];
     if (authorizedEmail is! String ||
         authorizedEmail.trim().toLowerCase() != email.toLowerCase() ||
         scanned is! int ||
         scanned < 0 ||
         scanned > maxMessages ||
         truncated is! bool ||
-        rawDomains is! List) {
+        rawDomains is! List ||
+        rawLinkDomains is! List) {
       throw PlatformException(
         code: 'invalid_scan_response',
         message: 'Gmail returned an invalid scan result.',
@@ -207,11 +224,45 @@ class AndroidGmailAuthorizationProvider {
       );
     }
 
+    final linkDomains = <GmailLinkDomainAggregate>[];
+    for (final item in rawLinkDomains) {
+      if (item is! Map) {
+        throw PlatformException(
+          code: 'invalid_scan_response',
+          message: 'Gmail returned invalid link metadata.',
+        );
+      }
+      final domain = item['domain'];
+      final count = item['messageCount'];
+      final latest = item['latestMessageAtEpochMillis'];
+      if (domain is! String ||
+          domain.isEmpty ||
+          count is! int ||
+          count < 1 ||
+          count > scanned ||
+          (latest != null && latest is! int)) {
+        throw PlatformException(
+          code: 'invalid_scan_response',
+          message: 'Gmail returned invalid link metadata.',
+        );
+      }
+      linkDomains.add(
+        GmailLinkDomainAggregate(
+          domain: domain,
+          messageCount: count,
+          latestMessageAt: latest is int
+              ? DateTime.fromMillisecondsSinceEpoch(latest, isUtc: true)
+              : null,
+        ),
+      );
+    }
+
     return GmailSenderMetadataScan(
       authorizedEmail: authorizedEmail.trim(),
       scannedMessageCount: scanned,
       truncated: truncated,
       senderDomains: List.unmodifiable(domains),
+      linkDomains: List.unmodifiable(linkDomains),
     );
   }
 
