@@ -599,7 +599,7 @@ class MainActivity : FlutterActivity() {
                                                 mapOf(
                                                     "scannedMessageCount" to scanned,
                                                     "estimatedMessageCount" to estimatedTotal,
-                                                    "distinctSenderDomainCount" to distinctDomains,
+                                                    "distinctDomainCount" to distinctDomains,
                                                 ),
                                             )
                                         }
