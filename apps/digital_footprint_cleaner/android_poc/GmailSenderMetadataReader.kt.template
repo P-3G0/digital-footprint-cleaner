@@ -95,7 +95,7 @@ internal class GmailSenderMetadataReader(
                     aggregate.count++
                     if (internalDate != null && (aggregate.latest == null || internalDate > aggregate.latest!!)) aggregate.latest = internalDate
                 }
-                onProgress(scanned, estimatedTotal, aggregates.size + linkAggregates.size)
+                onProgress(scanned, estimatedTotal, (aggregates.keys + linkAggregates.keys).size)
             }
 
             pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
