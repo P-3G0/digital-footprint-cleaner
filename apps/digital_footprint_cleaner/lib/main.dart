@@ -1132,7 +1132,7 @@ class _ScanPageState extends State<ScanPage> {
       _scanResult = null;
       _scanProgress = const GmailScanProgress(
         scannedMessageCount: 0,
-        distinctSenderDomainCount: 0,
+        distinctDomainCount: 0,
       );
     });
     try {
