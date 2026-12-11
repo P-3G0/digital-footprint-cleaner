@@ -85,6 +85,77 @@ void main() {
   });
 
 
+  test('recognizes a service from message links even when sender is infrastructure', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(
+        scannedMessageCount: 2,
+        senderDomains: [
+          GmailSenderDomainAggregate(
+            domain: 'sendgrid.net',
+            messageCount: 2,
+          ),
+        ],
+        linkDomains: [
+          GmailLinkDomainAggregate(
+            domain: 'example.test',
+            messageCount: 1,
+          ),
+        ],
+      ),
+    );
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: repository,
+    );
+
+    final result = (await coordinator.scan(
+      verifiedEmail: 'owner@example.test',
+    ))!;
+
+    expect(result.matchedFindings, hasLength(2));
+    final service = result.matchedFindings.firstWhere(
+      (finding) => finding.primaryDomain == 'example.test',
+    );
+    expect(service.evidence.single.type, EvidenceType.linkDomain);
+    expect(service.evidence.single.description, contains('link'));
+    final infrastructure = result.matchedFindings.firstWhere(
+      (finding) => finding.primaryDomain == 'sendgrid.net',
+    );
+    expect(infrastructure.category, 'Infrastruttura email - da verificare');
+    expect(result.recognizedServiceCount, 1);
+  });
+
+  test('merges sender and link evidence for the same unclassified domain', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(
+        scannedMessageCount: 2,
+        senderDomains: [
+          GmailSenderDomainAggregate(domain: 'unknown.test', messageCount: 1),
+        ],
+        linkDomains: [
+          GmailLinkDomainAggregate(domain: 'unknown.test', messageCount: 1),
+        ],
+      ),
+    );
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: repository,
+    );
+
+    final result = (await coordinator.scan(
+      verifiedEmail: 'owner@example.test',
+    ))!;
+
+    final unknown = result.matchedFindings.single;
+    expect(unknown.primaryDomain, 'unknown.test');
+    expect(unknown.evidence, hasLength(2));
+    expect(result.unclassifiedDomainCount, 1);
+  });
+
   test('labels known email delivery infrastructure separately from accounts', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       const GmailSenderScanBatch(
