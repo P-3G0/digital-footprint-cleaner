@@ -32,16 +32,31 @@ class GmailSenderDomainAggregate {
   final DateTime? latestMessageAt;
 }
 
+/// Domains extracted from message links locally on Android.
+class GmailLinkDomainAggregate {
+  const GmailLinkDomainAggregate({
+    required this.domain,
+    required this.messageCount,
+    this.latestMessageAt,
+  });
+
+  final String domain;
+  final int messageCount;
+  final DateTime? latestMessageAt;
+}
+
 /// A bounded scan result containing aggregates only.
 class GmailSenderScanBatch {
   const GmailSenderScanBatch({
     required this.scannedMessageCount,
     required this.senderDomains,
+    this.linkDomains = const [],
     this.truncated = false,
   });
 
   final int scannedMessageCount;
   final List<GmailSenderDomainAggregate> senderDomains;
+  final List<GmailLinkDomainAggregate> linkDomains;
   final bool truncated;
 }
 
@@ -180,6 +195,29 @@ class GmailScanCoordinator {
       );
     }
 
+    final observedLinkDomains = <String>{};
+    for (final aggregate in batch.linkDomains) {
+      final domain = _normalizeDomain(aggregate.domain);
+      if (domain == null ||
+          aggregate.messageCount < 1 ||
+          aggregate.messageCount > batch.scannedMessageCount) {
+        throw StateError('The Gmail scanner returned an invalid link aggregate.');
+      }
+      if (!observedLinkDomains.add(domain)) {
+        throw StateError('The Gmail scanner returned a duplicate link aggregate.');
+      }
+      evidence.add(
+        AccountEvidence(
+          type: EvidenceType.linkDomain,
+          description:
+              'Dominio estratto dai link di ${aggregate.messageCount} messaggi; '
+              'non costituisce prova di registrazione',
+          observedAt: aggregate.latestMessageAt,
+          observedValue: domain,
+        ),
+      );
+    }
+
     final findings = _classifier.classify(evidence);
     final classifiedEvidenceValues = findings
         .expand((finding) => finding.evidence)
@@ -189,10 +227,14 @@ class GmailScanCoordinator {
 
     // Preserve every syntactically valid sender domain that the catalog does
     // not recognize. Keep mail vendors separate from possible service domains.
+    final unclassifiedEvidence = <String, List<AccountEvidence>>{};
     for (final item in evidence) {
       final domain = _normalizeDomain(item.observedValue ?? '');
       if (domain == null || classifiedEvidenceValues.contains(domain)) continue;
-
+      unclassifiedEvidence.putIfAbsent(domain, () => []).add(item);
+    }
+    for (final entry in unclassifiedEvidence.entries) {
+      final domain = entry.key;
       final isInfrastructure = _isMailInfrastructureDomain(domain);
       findings.add(
         AccountFinding(
@@ -200,9 +242,9 @@ class GmailScanCoordinator {
           primaryDomain: domain,
           category: isInfrastructure
               ? 'Infrastruttura email - da verificare'
-              : 'Dominio mittente - da verificare',
+              : 'Dominio/servizio - da verificare',
           confidence: isInfrastructure ? 0.05 : 0.15,
-          evidence: [item],
+          evidence: entry.value,
         ),
       );
     }
