@@ -25,7 +25,7 @@ class AndroidGmailSenderMetadataScanner implements scan.GmailSenderMetadataScann
                 scan.GmailScanProgress(
                   scannedMessageCount: progress.scannedMessageCount,
                   estimatedMessageCount: progress.estimatedMessageCount,
-                  distinctDomainCount: progress.distinctSenderDomainCount,
+                  distinctDomainCount: progress.distinctDomainCount,
                 ),
               ),
     );
