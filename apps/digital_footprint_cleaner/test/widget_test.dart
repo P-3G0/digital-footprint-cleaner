@@ -7,7 +7,7 @@ import 'package:digital_footprint_cleaner/domain/account_finding.dart';
 import 'package:digital_footprint_cleaner/domain/mailbox_identity.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show Key;
-import 'package:flutter/material.dart' show MaterialApp, Scaffold, Scrollable;
+import 'package:flutter/material.dart' show ChoiceChip, MaterialApp, Scaffold, Scrollable;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -102,7 +102,7 @@ void main() {
       const Offset(0, 1200),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Da verificare').first);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Da verificare'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Spotify'));
     await tester.pumpAndSettle();
