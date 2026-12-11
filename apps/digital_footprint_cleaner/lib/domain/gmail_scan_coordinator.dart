@@ -12,7 +12,7 @@ class GmailScanProgress {
 
   final int scannedMessageCount;
   final int? estimatedMessageCount;
-  final int distinctSenderDomainCount;
+  final int distinctDomainCount;
 }
 
 typedef GmailScanProgressCallback = void Function(GmailScanProgress progress);
