@@ -6,6 +6,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.Base64
 
 /**
  * Bounded Gmail metadata reader. It requests only the From header and
@@ -26,6 +27,7 @@ internal class GmailSenderMetadataReader(
     data class ScanBatch(
         val scannedMessageCount: Int,
         val senderDomains: List<DomainAggregate>,
+        val linkDomains: List<DomainAggregate>,
         val truncated: Boolean,
     )
 
@@ -43,6 +45,7 @@ internal class GmailSenderMetadataReader(
         val afterSeconds = (nowEpochMillis - lookbackDays * DAY_MILLIS) / 1000L
         val query = "after:$afterSeconds"
         val aggregates = linkedMapOf<String, MutableAggregate>()
+        val linkAggregates = linkedMapOf<String, MutableAggregate>()
         var scanned = 0
         var pageToken: String? = null
         var hasMore = false
@@ -81,17 +84,18 @@ internal class GmailSenderMetadataReader(
             for (metadata in getMetadataBatch(messageIds, accessToken)) {
                 scanned++
                 val domain = extractSenderDomain(metadata)
+                val internalDate = metadata.optString("internalDate").toLongOrNull()
                 if (domain != null) {
                     val aggregate = aggregates.getOrPut(domain) { MutableAggregate() }
                     aggregate.count++
-                    val internalDate = metadata.optString("internalDate").toLongOrNull()
-                    if (internalDate != null &&
-                        (aggregate.latest == null || internalDate > aggregate.latest!!)
-                    ) {
-                        aggregate.latest = internalDate
-                    }
+                    if (internalDate != null && (aggregate.latest == null || internalDate > aggregate.latest!!)) aggregate.latest = internalDate
                 }
-                onProgress(scanned, estimatedTotal, aggregates.size)
+                for (linkDomain in extractLinkDomains(metadata)) {
+                    val aggregate = linkAggregates.getOrPut(linkDomain) { MutableAggregate() }
+                    aggregate.count++
+                    if (internalDate != null && (aggregate.latest == null || internalDate > aggregate.latest!!)) aggregate.latest = internalDate
+                }
+                onProgress(scanned, estimatedTotal, aggregates.size + linkAggregates.size)
             }
 
             pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
@@ -102,6 +106,9 @@ internal class GmailSenderMetadataReader(
         return ScanBatch(
             scannedMessageCount = scanned,
             senderDomains = aggregates.map { (domain, value) ->
+                DomainAggregate(domain, value.count, value.latest)
+            },
+            linkDomains = linkAggregates.map { (domain, value) ->
                 DomainAggregate(domain, value.count, value.latest)
             },
             truncated = hasMore,
@@ -125,7 +132,7 @@ internal class GmailSenderMetadataReader(
                         append("Content-Type: application/http\r\n")
                         append("Content-ID: <item-").append(index).append(">\r\n\r\n")
                         append("GET /gmail/v1/users/me/messages/").append(encode(id))
-                        append("?format=metadata&metadataHeaders=From HTTP/1.1\r\n")
+                        append("?format=full HTTP/1.1\r\n")
                         append("Accept: application/json\r\n\r\n")
                     }
                     append("--").append(boundary).append("--\r\n")
@@ -279,6 +286,48 @@ internal class GmailSenderMetadataReader(
         return null
     }
 
+    private fun extractLinkDomains(message: JSONObject): Set<String> {
+        val found = linkedSetOf<String>()
+        val payload = message.optJSONObject("payload") ?: return found
+        val parts = mutableListOf<String>()
+        collectTextParts(payload, parts)
+        for (encoded in parts) {
+            if (encoded.isBlank() || encoded.length > MAX_ENCODED_BODY_CHARS) continue
+            val body = try { String(Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8) }
+                catch (_: IllegalArgumentException) { continue }
+            val normalizedBody = body.replace("&amp;", "&")
+            for (match in URL_REGEX.findAll(normalizedBody)) {
+                var candidate = match.value.trimEnd('.', ',', ';', ')', ']', '}')
+                val parsed = try { URL(candidate) } catch (_: Exception) { continue }
+                val destination = parsed.query.orEmpty().split('&').firstNotNullOfOrNull { item ->
+                    val key = item.substringBefore('=').lowercase(Locale.ROOT)
+                    if (key !in REDIRECT_QUERY_KEYS || !item.contains('=')) null
+                    else try { java.net.URLDecoder.decode(item.substringAfter('='), Charsets.UTF_8.name()) } catch (_: Exception) { null }
+                }
+                if (!destination.isNullOrBlank() && (destination.startsWith("https://") || destination.startsWith("http://"))) candidate = destination
+                val host = try { URL(candidate).host.lowercase(Locale.ROOT).removePrefix("www.") } catch (_: Exception) { continue }
+                if (isValidDomain(host) && !isTrackingDomain(host)) found.add(host)
+            }
+        }
+        return found
+    }
+
+    private fun collectTextParts(part: JSONObject, output: MutableList<String>) {
+        val mime = part.optString("mimeType").lowercase(Locale.ROOT)
+        if (mime == "text/plain" || mime == "text/html") {
+            val data = part.optJSONObject("body")?.optString("data").orEmpty()
+            if (data.isNotBlank()) output.add(data)
+        }
+        val children = part.optJSONArray("parts") ?: return
+        for (i in 0 until children.length()) {
+            val child = children.optJSONObject(i) ?: continue
+            collectTextParts(child, output)
+        }
+    }
+
+    private fun isTrackingDomain(domain: String): Boolean =
+        TRACKING_DOMAIN_SUFFIXES.any { domain == it || domain.endsWith(".$it") }
+
     private fun isValidDomain(domain: String): Boolean {
         if (domain.isBlank() || domain.length > 253) return false
         val labels = domain.split('.')
@@ -381,6 +430,10 @@ internal class GmailSenderMetadataReader(
         const val MAX_RETRY_ATTEMPTS = 3
         const val INITIAL_BACKOFF_MILLIS = 1000L
         const val MAX_BACKOFF_MILLIS = 30000L
+        const val MAX_ENCODED_BODY_CHARS = 700000
+        val URL_REGEX = Regex("https?://[^\\s<>]+", RegexOption.IGNORE_CASE)
+        val REDIRECT_QUERY_KEYS = setOf("url", "u", "target", "redirect", "dest", "destination", "continue", "link")
+        val TRACKING_DOMAIN_SUFFIXES = setOf("google-analytics.com", "googletagmanager.com", "doubleclick.net", "facebook.net", "mixpanel.com", "segment.io", "segment.com", "hotjar.com", "optimizely.com", "sentry.io", "mailchimp.com", "sendgrid.net", "amazonses.com", "mailgun.org", "mandrillapp.com", "sparkpostmail.com", "postmarkapp.com", "klaviyomail.com")
         val RETRYABLE_ERROR_REASONS = setOf(
             "rateLimitExceeded",
             "userRateLimitExceeded",
