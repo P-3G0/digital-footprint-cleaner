@@ -81,41 +81,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Escluso'), findsOneWidget);
 
+    // Torna in cima prima di cambiare filtro: i chip appartengono
+    // all'intestazione della lista e non vanno cercati tramite scroll
+    // quando la vista è già filtrata su un singolo risultato.
     await tester.drag(
       find.byType(Scrollable).first,
       const Offset(0, 1200),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Esclusi'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Dropbox'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Dropbox'), findsOneWidget);
-    expect(find.text('Spotify'), findsNothing);
 
     final reviewFilter =
         find.widgetWithText(ChoiceChip, 'Da verificare');
-    await tester.scrollUntilVisible(
-      reviewFilter,
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
     await tester.tap(reviewFilter);
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(reviewFilter).selected, isTrue);
-    await tester.scrollUntilVisible(
-      find.text('Spotify'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
     expect(find.text('Spotify'), findsOneWidget);
     expect(find.text('Dropbox'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Esclusi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dropbox'), findsOneWidget);
+    expect(find.text('Spotify'), findsNothing);
 
     await tester.ensureVisible(
       find.byKey(const Key('account-search-field')),
