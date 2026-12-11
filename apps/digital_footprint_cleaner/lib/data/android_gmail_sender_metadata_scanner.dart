@@ -42,6 +42,15 @@ class AndroidGmailSenderMetadataScanner implements scan.GmailSenderMetadataScann
             ),
           )
           .toList(growable: false),
+      linkDomains: result.linkDomains
+          .map(
+            (item) => scan.GmailLinkDomainAggregate(
+              domain: item.domain,
+              messageCount: item.messageCount,
+              latestMessageAt: item.latestMessageAt,
+            ),
+          )
+          .toList(growable: false),
     );
   }
 }
