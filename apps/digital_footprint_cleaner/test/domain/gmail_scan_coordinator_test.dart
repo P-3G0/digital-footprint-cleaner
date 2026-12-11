@@ -69,6 +69,8 @@ void main() {
     expect(result.scannedMessageCount, 3);
     expect(result.matchedFindings, hasLength(2));
     expect(result.newFindingsCount, 2);
+    expect(result.recognizedServiceCount, 1);
+    expect(result.unclassifiedDomainCount, 1);
     final recognized = result.matchedFindings.firstWhere(
       (finding) => finding.primaryDomain == 'example.test',
     );
@@ -110,6 +112,8 @@ void main() {
     expect(result.matchedFindings.single.category,
         'Infrastruttura email - da verificare');
     expect(result.matchedFindings.single.confidence, 0.05);
+    expect(result.recognizedServiceCount, 0);
+    expect(result.unclassifiedDomainCount, 1);
     expect(await repository.getAll(), hasLength(1));
   });
 
