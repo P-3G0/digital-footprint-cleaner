@@ -2,11 +2,11 @@ import 'account_classifier.dart';
 import 'account_finding.dart';
 import '../data/account_finding_repository.dart';
 
-/// Live, privacy-minimized progress for an explicit Gmail metadata scan.
+/// Live, privacy-minimized progress for an explicit Gmail content scan.
 class GmailScanProgress {
   const GmailScanProgress({
     required this.scannedMessageCount,
-    required this.distinctSenderDomainCount,
+    required this.distinctDomainCount,
     this.estimatedMessageCount,
   });
 
@@ -18,8 +18,8 @@ class GmailScanProgress {
 typedef GmailScanProgressCallback = void Function(GmailScanProgress progress);
 
 /// Privacy-minimized aggregate returned by a platform Gmail scanner.
-/// The platform implementation must not return message bodies, subjects,
-/// message IDs, full sender addresses, or OAuth tokens.
+/// Message bodies, subjects, message IDs, full sender addresses and OAuth tokens
+/// must remain on the device and never cross this platform boundary.
 class GmailSenderDomainAggregate {
   const GmailSenderDomainAggregate({
     required this.domain,
@@ -95,7 +95,7 @@ class GmailScanResult {
 
   int get unclassifiedDomainCount => matchedFindings
       .where((finding) =>
-          finding.category.startsWith('Dominio mittente') ||
+          finding.category.startsWith('Dominio/servizio') ||
           finding.category.startsWith('Infrastruttura email'))
       .length;
 }
