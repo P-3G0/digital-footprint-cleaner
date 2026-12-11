@@ -79,7 +79,7 @@ void main() {
     final unknown = result.matchedFindings.firstWhere(
       (finding) => finding.primaryDomain == 'unrelated.invalid',
     );
-    expect(unknown.category, 'Dominio mittente - da verificare');
+    expect(unknown.category, 'Dominio/servizio - da verificare');
     expect(unknown.confidence, 0.15);
     expect(await repository.getAll(), hasLength(2));
   });
