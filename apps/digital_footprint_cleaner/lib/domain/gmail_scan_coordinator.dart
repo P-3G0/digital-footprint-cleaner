@@ -71,6 +71,18 @@ class GmailScanResult {
   final List<AccountFinding> matchedFindings;
   final int newFindingsCount;
   final bool truncated;
+
+  int get recognizedServiceCount => matchedFindings
+      .where((finding) =>
+          !finding.category.contains('da verificare') &&
+          !finding.category.startsWith('Infrastruttura email'))
+      .length;
+
+  int get unclassifiedDomainCount => matchedFindings
+      .where((finding) =>
+          finding.category.startsWith('Dominio mittente') ||
+          finding.category.startsWith('Infrastruttura email'))
+      .length;
 }
 
 /// Coordinates an explicitly invoked, bounded metadata-only scan.
