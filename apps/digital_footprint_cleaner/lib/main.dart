@@ -525,8 +525,9 @@ class _DashboardPageState extends State<DashboardPage> {
                     const SizedBox(width: 12),
                     const Expanded(
                       child: Text(
-                        'Privacy: l’app analizza metadati limitati. Non legge il contenuto delle email '
-                        'e non rimuove account dai servizi esterni.',
+                        'Privacy: durante la scansione l’app legge localmente mittenti e link nei messaggi '
+                        'per individuare servizi. Testi, URL completi e token non vengono inviati al backend. '
+                        'La scansione non rimuove account dai servizi esterni.',
                       ),
                     ),
                   ],
@@ -1356,11 +1357,13 @@ class _ScanPageState extends State<ScanPage> {
                     const SizedBox(height: 8),
                     const Text(
                       'Se scegli di continuare, Google chiederà il permesso '
-                      'gmail.readonly: l’app potrà leggere i messaggi e le '
-                      'impostazioni Gmail. Non potrà inviare, modificare o '
-                      'cancellare email. In questa fase verificheremo soltanto '
-                      'il consenso e l’indirizzo della casella. La lettura dei '
-                      'metadati avverrà soltanto dopo una tua conferma esplicita.',
+                      'gmail.readonly. Quando avvierai la scansione, l’app leggerà '
+                      'mittenti e contenuti testuali/HTML dei messaggi selezionati '
+                      'per estrarre localmente i domini dei link. I contenuti e gli '
+                      'URL completi restano sul dispositivo: al motore di analisi '
+                      'vengono passati soltanto domini e conteggi. L’app non può '
+                      'inviare, modificare o cancellare email. La scansione parte '
+                      'solo dopo una tua azione esplicita.',
                     ),
                     const SizedBox(height: 12),
                     FilledButton.icon(
