@@ -105,7 +105,7 @@ class GmailScanCoordinator {
     'hubspotemail.net',
     'postmarkapp.com',
     'klaviyomail.com',
-    ' getresponse.com',
+    'getresponse.com',
   };
 
   final GmailSenderMetadataScanner _scanner;
@@ -226,7 +226,7 @@ class GmailScanCoordinator {
     return at > 0 &&
         at == email.lastIndexOf('@') &&
         _normalizeDomain(email.substring(at + 1)) != null &&
-        !email.contains(RegExp(r'\\s'));
+        !email.contains(RegExp(r'\s'));
   }
 
   String? _normalizeDomain(String input) {
