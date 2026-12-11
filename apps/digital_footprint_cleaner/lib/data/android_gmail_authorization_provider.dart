@@ -18,11 +18,11 @@ class GmailAuthorizationGrant {
 }
 
 
-/// Live metadata-only scan progress returned by the Android bridge.
+/// Live aggregate-only scan progress returned by the Android bridge.
 class GmailSenderMetadataProgress {
   const GmailSenderMetadataProgress({
     required this.scannedMessageCount,
-    required this.distinctSenderDomainCount,
+    required this.distinctDomainCount,
     this.estimatedMessageCount,
   });
 
