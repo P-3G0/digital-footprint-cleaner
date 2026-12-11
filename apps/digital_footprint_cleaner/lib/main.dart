@@ -1532,7 +1532,7 @@ class _GmailScanProgressCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Domini distinti rilevati (mittenti e link): ${progress.distinctSenderDomainCount}',
+              'Domini distinti rilevati (mittenti e link): ${progress.distinctDomainCount}',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: colors.tertiary,
                   ),
