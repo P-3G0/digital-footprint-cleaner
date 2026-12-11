@@ -99,14 +99,23 @@ void main() {
 
     final reviewFilter =
         find.widgetWithText(ChoiceChip, 'Da verificare');
-    await tester.ensureVisible(reviewFilter);
+    await tester.scrollUntilVisible(
+      reviewFilter,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(reviewFilter);
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(reviewFilter).selected, isTrue);
+    await tester.scrollUntilVisible(
+      find.text('Spotify'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Spotify'), findsOneWidget);
     expect(find.text('Dropbox'), findsNothing);
-    await tester.ensureVisible(find.text('Spotify'));
-    await tester.pumpAndSettle();
 
     await tester.ensureVisible(
       find.byKey(const Key('account-search-field')),
