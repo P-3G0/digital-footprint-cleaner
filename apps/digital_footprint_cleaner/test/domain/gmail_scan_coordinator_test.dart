@@ -8,7 +8,7 @@ import 'package:digital_footprint_cleaner/domain/service_definition.dart';
 class FakeGmailSenderMetadataScanner implements GmailSenderMetadataScanner {
   FakeGmailSenderMetadataScanner(this.batch);
 
-  final GmailSenderScanBatch? batch;
+  GmailSenderScanBatch? batch;
   String? receivedEmail;
   int? receivedMaxMessages;
   int? receivedLookbackDays;
@@ -189,15 +189,12 @@ void main() {
     expect(await repository.getAll(), hasLength(1));
   });
 
-  test('repeated scans do not create duplicate service findings', () async {
+  test('repeated scans merge new evidence without duplicating a service', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       const GmailSenderScanBatch(
         scannedMessageCount: 1,
         senderDomains: [
-          GmailSenderDomainAggregate(
-            domain: 'example.test',
-            messageCount: 1,
-          ),
+          GmailSenderDomainAggregate(domain: 'example.test', messageCount: 1),
         ],
       ),
     );
@@ -209,11 +206,25 @@ void main() {
     );
 
     final first = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    scanner.batch = const GmailSenderScanBatch(
+      scannedMessageCount: 1,
+      senderDomains: [],
+      linkDomains: [
+        GmailLinkDomainAggregate(domain: 'example.test', messageCount: 1),
+      ],
+    );
     final second = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    final third = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    final stored = await repository.getAll();
 
     expect(first.newFindingsCount, 1);
     expect(second.newFindingsCount, 0);
-    expect(await repository.getAll(), hasLength(1));
+    expect(third.newFindingsCount, 0);
+    expect(stored, hasLength(1));
+    expect(stored.single.evidence.map((item) => item.type).toSet(),
+        {EvidenceType.senderDomain, EvidenceType.linkDomain});
+    expect(second.matchedFindings.single.evidence, hasLength(2));
+    expect(third.matchedFindings.single.evidence, hasLength(2));
   });
 
   test('consent cancellation does not persist findings', () async {

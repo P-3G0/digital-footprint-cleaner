@@ -250,20 +250,38 @@ class GmailScanCoordinator {
     }
 
     final existing = await _repository.getAll();
-    final knownDomains = existing
-        .map((finding) => finding.primaryDomain.toLowerCase())
-        .toSet();
+    final existingByDomain = {
+      for (final finding in existing) finding.primaryDomain.toLowerCase(): finding,
+    };
     var inserted = 0;
     for (final finding in findings) {
-      if (knownDomains.add(finding.primaryDomain.toLowerCase())) {
+      final key = finding.primaryDomain.toLowerCase();
+      final stored = existingByDomain[key];
+      if (stored == null) {
         await _repository.add(finding);
         inserted++;
+      } else {
+        // A later scan can reveal a different evidence type for the same
+        // service. Merge it locally instead of silently discarding it.
+        await _repository.mergeEvidence(
+          stored,
+          evidence: finding.evidence,
+          confidence: finding.confidence,
+        );
       }
     }
 
+    final refreshed = await _repository.getAll();
+    final refreshedByDomain = {
+      for (final finding in refreshed) finding.primaryDomain.toLowerCase(): finding,
+    };
+    final resultFindings = findings
+        .map((finding) => refreshedByDomain[finding.primaryDomain.toLowerCase()] ?? finding)
+        .toList(growable: false);
+
     return GmailScanResult(
       scannedMessageCount: batch.scannedMessageCount,
-      matchedFindings: List<AccountFinding>.unmodifiable(findings),
+      matchedFindings: List<AccountFinding>.unmodifiable(resultFindings),
       newFindingsCount: inserted,
       truncated: batch.truncated,
     );
