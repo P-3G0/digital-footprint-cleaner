@@ -1,0 +1,104 @@
+package __PACKAGE__
+
+/**
+ * Deterministic, privacy-preserving message classification.
+ *
+ * The analyzer returns only a category. It never retains or exports message
+ * text. It is intentionally independent from Android and Gmail networking so
+ * the rules can be exercised by ordinary JVM unit tests.
+ */
+internal enum class GmailMessageSemanticCategory {
+    ACCOUNT_LIFECYCLE,
+    ACCOUNT_SECURITY,
+    TRANSACTIONAL,
+    MARKETING,
+    NONE,
+}
+
+internal object GmailMessageSemanticAnalyzer {
+    private const val MAX_INPUT_CHARS = 120_000
+    private const val MAX_BODY_PARTS = 12
+
+    private val lifecyclePatterns = listOf(
+        Regex("""\bverify\s+(your\s+)?(email|email address|account)\b"""),
+        Regex("""\bconfirm\s+(your\s+)?(email|email address|account)\b"""),
+        Regex("""\bactivate\s+(your\s+)?account\b"""),
+        Regex("""\bcomplete\s+(your\s+)?registration\b"""),
+        Regex("""\bregistration\s+(is\s+)?(complete|confirmed|successful)\b"""),
+        Regex("""\b(account|profile)\s+(has been|was)\s+created\b"""),
+        Regex("""\bthanks for signing up\b"""),
+        Regex("""\bthank you for registering\b"""),
+        Regex("""\bverify your identity\b"""),
+    )
+
+    private val securityPatterns = listOf(
+        Regex("""\bpassword reset\b"""),
+        Regex("""\breset\s+(your\s+)?password\b"""),
+        Regex("""\bnew sign[ -]in\b"""),
+        Regex("""\bnew login\b"""),
+        Regex("""\bsecurity alert\b"""),
+        Regex("""\bsuspicious (sign[ -]in|login|activity)\b"""),
+        Regex("""\btwo[ -]factor authentication\b"""),
+        Regex("""\b2[ -]step verification\b"""),
+        Regex("""\bsign[ -]in attempt\b"""),
+    )
+
+    private val transactionalPatterns = listOf(
+        Regex("""\border confirmation\b"""),
+        Regex("""\border\s+(number|#)\s*[a-z0-9-]+\b"""),
+        Regex("""\binvoice\b"""),
+        Regex("""\bpayment (receipt|received|confirmation)\b"""),
+        Regex("""\breceipt for your\b"""),
+        Regex("""\bsubscription receipt\b"""),
+    )
+
+    private val marketingPatterns = listOf(
+        Regex("""\bunsubscribe\b"""),
+        Regex("""\bnewsletter\b"""),
+        Regex("""\bmanage (your )?email preferences\b"""),
+        Regex("""\bweekly digest\b"""),
+        Regex("""\bpromotional offer\b"""),
+        Regex("""\bmarketing email\b"""),
+    )
+
+    fun analyze(subject: String?, bodyParts: Iterable<String>): GmailMessageSemanticCategory {
+        val raw = buildString {
+            append(subject.orEmpty())
+            var remaining = (MAX_INPUT_CHARS - length).coerceAtLeast(0)
+            for (part in bodyParts.take(MAX_BODY_PARTS)) {
+                if (remaining <= 0) break
+                val bounded = part.take(remaining)
+                append(' ').append(bounded)
+                remaining -= bounded.length + 1
+            }
+        }
+        val text = normalize(raw)
+        if (text.isBlank()) return GmailMessageSemanticCategory.NONE
+
+        // Strong account/security signals take precedence over footer links
+        // such as "unsubscribe" commonly present in legitimate service mail.
+        return when {
+            securityPatterns.any { it.containsMatchIn(text) } ->
+                GmailMessageSemanticCategory.ACCOUNT_SECURITY
+            lifecyclePatterns.any { it.containsMatchIn(text) } ->
+                GmailMessageSemanticCategory.ACCOUNT_LIFECYCLE
+            transactionalPatterns.any { it.containsMatchIn(text) } ->
+                GmailMessageSemanticCategory.TRANSACTIONAL
+            marketingPatterns.any { it.containsMatchIn(text) } ->
+                GmailMessageSemanticCategory.MARKETING
+            else -> GmailMessageSemanticCategory.NONE
+        }
+    }
+
+    private fun normalize(raw: String): String {
+        return raw
+            .replace(Regex("""(?is)<(script|style)\\b[^>]*>.*?</\\1>"""), " ")
+            .replace(Regex("""(?is)<[^>]+>"""), " ")
+            .replace("&nbsp;", " ", ignoreCase = true)
+            .replace("&amp;", "&", ignoreCase = true)
+            .replace("&quot;", "\"", ignoreCase = true)
+            .replace("&#39;", "'", ignoreCase = true)
+            .replace(Regex("""\\s+"""), " ")
+            .lowercase()
+    }
+}

@@ -1,0 +1,92 @@
+package __PACKAGE__
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class GmailMessageSemanticAnalyzerTest {
+    @Test
+    fun recognizesExplicitEmailVerification() {
+        assertEquals(
+            GmailMessageSemanticCategory.ACCOUNT_LIFECYCLE,
+            GmailMessageSemanticAnalyzer.analyze(
+                "Please verify your email address",
+                listOf("Click the link to confirm your account."),
+            ),
+        )
+    }
+
+    @Test
+    fun recognizesSecurityNotifications() {
+        assertEquals(
+            GmailMessageSemanticCategory.ACCOUNT_SECURITY,
+            GmailMessageSemanticAnalyzer.analyze(
+                "New sign-in to your account",
+                listOf("We detected a new login."),
+            ),
+        )
+    }
+
+    @Test
+    fun classifiesInvoicesAsTransactionalNotConfirmedAccounts() {
+        assertEquals(
+            GmailMessageSemanticCategory.TRANSACTIONAL,
+            GmailMessageSemanticAnalyzer.analyze(
+                "Your invoice is ready",
+                listOf("Invoice number 12345. Payment received."),
+            ),
+        )
+    }
+
+    @Test
+    fun newsletterAndUnsubscribeAreMarketingSignals() {
+        assertEquals(
+            GmailMessageSemanticCategory.MARKETING,
+            GmailMessageSemanticAnalyzer.analyze(
+                "Your weekly digest",
+                listOf("Read our newsletter. Unsubscribe at any time."),
+            ),
+        )
+    }
+
+    @Test
+    fun genericWelcomeMessageIsNotEnoughToInferAnAccount() {
+        assertEquals(
+            GmailMessageSemanticCategory.NONE,
+            GmailMessageSemanticAnalyzer.analyze(
+                "Welcome",
+                listOf("Welcome to our website. We hope you enjoy your visit."),
+            ),
+        )
+    }
+
+    @Test
+    fun accountSignalWinsOverMarketingFooter() {
+        assertEquals(
+            GmailMessageSemanticCategory.ACCOUNT_LIFECYCLE,
+            GmailMessageSemanticAnalyzer.analyze(
+                "Confirm your account",
+                listOf("Thanks for signing up. Unsubscribe from product updates."),
+            ),
+        )
+    }
+
+    @Test
+    fun ignoresHtmlScriptAndStyleText() {
+        assertEquals(
+            GmailMessageSemanticCategory.NONE,
+            GmailMessageSemanticAnalyzer.analyze(
+                "A simple update",
+                listOf("<script>verify your account</script><style>password reset</style><p>Hello</p>"),
+            ),
+        )
+    }
+
+    @Test
+    fun limitsInputAndBodyPartCountWithoutThrowing() {
+        val huge = "ordinary text ".repeat(20_000)
+        assertEquals(
+            GmailMessageSemanticCategory.NONE,
+            GmailMessageSemanticAnalyzer.analyze(null, listOf(huge) + List(20) { "verify your account" }),
+        )
+    }
+}
