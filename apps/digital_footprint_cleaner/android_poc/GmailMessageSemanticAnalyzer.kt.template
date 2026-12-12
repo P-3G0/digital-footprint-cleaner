@@ -29,6 +29,14 @@ internal object GmailMessageSemanticAnalyzer {
         Regex("""\bthanks for signing up\b"""),
         Regex("""\bthank you for registering\b"""),
         Regex("""\bverify your identity\b"""),
+        Regex("""\bverifica (il tuo )?indirizzo email\b"""),
+        Regex("""\bconferma (il tuo )?(indirizzo email|account)\b"""),
+        Regex("""\battiva (il tuo )?account\b"""),
+        Regex("""\bcompleta (la tua )?registrazione\b"""),
+        Regex("""\bregistrazione (completata|confermata|riuscita)\b"""),
+        Regex("""\baccount creato\b"""),
+        Regex("""\bgrazie per esserti registrato\b"""),
+        Regex("""\bverifica la tua identità\b"""),
     )
 
     private val securityPatterns = listOf(
@@ -41,6 +49,14 @@ internal object GmailMessageSemanticAnalyzer {
         Regex("""\btwo[ -]factor authentication\b"""),
         Regex("""\b2[ -]step verification\b"""),
         Regex("""\bsign[ -]in attempt\b"""),
+        Regex("""\breimposta (la )?password\b"""),
+        Regex("""\bnuovo accesso\b"""),
+        Regex("""\baccesso da un nuovo dispositivo\b"""),
+        Regex("""\bavviso di sicurezza\b"""),
+        Regex("""\battività sospetta\b"""),
+        Regex("""\bcodice di verifica\b"""),
+        Regex("""\bautenticazione a due fattori\b"""),
+        Regex("""\bverifica in due passaggi\b"""),
     )
 
     private val transactionalPatterns = listOf(
@@ -50,6 +66,11 @@ internal object GmailMessageSemanticAnalyzer {
         Regex("""\bpayment (receipt|received|confirmation)\b"""),
         Regex("""\breceipt for your\b"""),
         Regex("""\bsubscription receipt\b"""),
+        Regex("""\bconferma (del )?ordine\b"""),
+        Regex("""\bfattura\b"""),
+        Regex("""\bpagamento ricevuto\b"""),
+        Regex("""\bricevuta di pagamento\b"""),
+        Regex("""\bordine numero\b"""),
     )
 
     private val marketingPatterns = listOf(
@@ -59,6 +80,11 @@ internal object GmailMessageSemanticAnalyzer {
         Regex("""\bweekly digest\b"""),
         Regex("""\bpromotional offer\b"""),
         Regex("""\bmarketing email\b"""),
+        Regex("""\bnewsletter\b"""),
+        Regex("""\bannulla (l')?iscrizione\b"""),
+        Regex("""\bcancellati dalla newsletter\b"""),
+        Regex("""\bofferta promozionale\b"""),
+        Regex("""\bpreferenze email\b"""),
     )
 
     fun analyze(subject: String?, bodyParts: Iterable<String>): GmailMessageSemanticCategory {
