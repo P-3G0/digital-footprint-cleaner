@@ -89,4 +89,37 @@ class GmailMessageSemanticAnalyzerTest {
             GmailMessageSemanticAnalyzer.analyze(null, listOf(huge) + List(20) { "verify your account" }),
         )
     }
+    @Test
+    fun recognizesItalianAccountVerification() {
+        assertEquals(
+            GmailMessageSemanticCategory.ACCOUNT_LIFECYCLE,
+            GmailMessageSemanticAnalyzer.analyze(
+                "Conferma il tuo indirizzo email",
+                listOf("Completa la registrazione per attivare il tuo account."),
+            ),
+        )
+    }
+
+    @Test
+    fun recognizesItalianSecurityAlerts() {
+        assertEquals(
+            GmailMessageSemanticCategory.ACCOUNT_SECURITY,
+            GmailMessageSemanticAnalyzer.analyze(
+                "Nuovo accesso al tuo account",
+                listOf("Abbiamo rilevato un accesso da un nuovo dispositivo."),
+            ),
+        )
+    }
+
+    @Test
+    fun recognizesItalianTransactionalMessages() {
+        assertEquals(
+            GmailMessageSemanticCategory.TRANSACTIONAL,
+            GmailMessageSemanticAnalyzer.analyze(
+                "La tua fattura è disponibile",
+                listOf("Pagamento ricevuto. Ricevuta di pagamento allegata."),
+            ),
+        )
+    }
+
 }
