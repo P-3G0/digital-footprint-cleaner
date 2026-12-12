@@ -1144,8 +1144,10 @@ class _ScanPageState extends State<ScanPage> {
         _scanResult = result;
         _message = result == null
             ? 'Scansione annullata. Nessun risultato è stato salvato.'
-            : 'Scansione completata: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi elementi individuati.';
-        _isError = false;
+            : result.interrupted
+                ? 'Scansione interrotta (${result.failureCode ?? 'errore temporaneo'}): ${result.scannedMessageCount} email analizzate. I risultati parziali sono stati salvati sul dispositivo; puoi riavviare la scansione per proseguire.'
+                : 'Scansione completata: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi elementi individuati.';
+        _isError = result?.interrupted ?? false;
       });
     } on PlatformException catch (error) {
       if (!mounted) return;
