@@ -515,13 +515,15 @@ internal class GmailSenderMetadataReader(
     private companion object {
         const val DAY_MILLIS = 24L * 60L * 60L * 1000L
         const val HTTP_TOO_MANY_REQUESTS = 429
-        const val BATCH_SIZE = 3
+        // Gmail processes inner batch requests concurrently. A single
+        // message per batch avoids quota bursts observed on real mailboxes.
+        const val BATCH_SIZE = 1
         const val MAX_IN_FLIGHT_BATCHES = 1
-        const val BATCH_INTERVAL_MILLIS = 350L
+        const val BATCH_INTERVAL_MILLIS = 1000L
         const val BATCH_URL = "https://www.googleapis.com/batch/gmail/v1"
-        const val MAX_RETRY_ATTEMPTS = 3
-        const val INITIAL_BACKOFF_MILLIS = 1000L
-        const val MAX_BACKOFF_MILLIS = 30000L
+        const val MAX_RETRY_ATTEMPTS = 5
+        const val INITIAL_BACKOFF_MILLIS = 2000L
+        const val MAX_BACKOFF_MILLIS = 120000L
         const val MAX_ENCODED_BODY_CHARS = 700000
         const val MAX_SEMANTIC_BODY_PARTS = 12
         const val MAX_SEMANTIC_PART_CHARS = 120000
