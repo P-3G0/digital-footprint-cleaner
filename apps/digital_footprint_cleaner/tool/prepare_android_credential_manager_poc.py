@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the isolated Credential Manager bridge to Flutter's generated Android host."""
+"""Apply the isolated Credential Manager bridge and Gmail JVM tests to Flutter's generated Android host."""
 
 from pathlib import Path
 import re
@@ -10,6 +10,8 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 ANDROID = APP_ROOT / "android"
 SOURCE = APP_ROOT / "android_poc" / "MainActivity.kt.template"
 GMAIL_READER_SOURCE = APP_ROOT / "android_poc" / "GmailSenderMetadataReader.kt.template"
+GMAIL_SEMANTIC_SOURCE = APP_ROOT / "android_poc" / "GmailMessageSemanticAnalyzer.kt.template"
+GMAIL_SEMANTIC_TEST_SOURCE = APP_ROOT / "android_poc" / "GmailMessageSemanticAnalyzerTest.kt.template"
 
 DEPENDENCIES = (
     "androidx.credentials:credentials:1.6.0",
@@ -17,12 +19,12 @@ DEPENDENCIES = (
     "com.google.android.libraries.identity.googleid:googleid:1.2.1",
     "com.google.android.gms:play-services-auth:22.0.0",
 )
+TEST_DEPENDENCIES = ("junit:junit:4.13.2",)
 
 
 def fail(message: str) -> None:
     print(f"Android POC setup failed: {message}", file=sys.stderr)
     raise SystemExit(1)
-
 
 
 def ensure_internet_permission(manifest_path: Path) -> None:
@@ -56,10 +58,9 @@ def ensure_internet_permission(manifest_path: Path) -> None:
 
 
 def main() -> None:
-    if not SOURCE.is_file():
-        fail(f"missing Kotlin template: {SOURCE}")
-    if not GMAIL_READER_SOURCE.is_file():
-        fail(f"missing Gmail metadata reader template: {GMAIL_READER_SOURCE}")
+    for source in (SOURCE, GMAIL_READER_SOURCE, GMAIL_SEMANTIC_SOURCE, GMAIL_SEMANTIC_TEST_SOURCE):
+        if not source.is_file():
+            fail(f"missing Kotlin template: {source}")
 
     candidates = list((ANDROID / "app" / "src" / "main").rglob("MainActivity.kt"))
     if len(candidates) != 1:
@@ -74,6 +75,7 @@ def main() -> None:
     ensure_internet_permission(ANDROID / "app" / "src" / "main" / "AndroidManifest.xml")
 
     package_name = package_match.group(1)
+    package_path = Path(*package_name.split("."))
     template = SOURCE.read_text(encoding="utf-8")
     activity_path.write_text(
         template.replace("package __PACKAGE__", f"package {package_name}"),
@@ -87,6 +89,22 @@ def main() -> None:
         encoding="utf-8",
     )
 
+    semantic_path = activity_path.parent / "GmailMessageSemanticAnalyzer.kt"
+    semantic_template = GMAIL_SEMANTIC_SOURCE.read_text(encoding="utf-8")
+    semantic_path.write_text(
+        semantic_template.replace("package __PACKAGE__", f"package {package_name}"),
+        encoding="utf-8",
+    )
+
+    test_directory = ANDROID / "app" / "src" / "test" / "java" / package_path
+    test_directory.mkdir(parents=True, exist_ok=True)
+    test_path = test_directory / "GmailMessageSemanticAnalyzerTest.kt"
+    test_template = GMAIL_SEMANTIC_TEST_SOURCE.read_text(encoding="utf-8")
+    test_path.write_text(
+        test_template.replace("package __PACKAGE__", f"package {package_name}"),
+        encoding="utf-8",
+    )
+
     gradle_candidates = [
         ANDROID / "app" / "build.gradle.kts",
         ANDROID / "app" / "build.gradle",
@@ -96,12 +114,15 @@ def main() -> None:
         fail("generated Android app Gradle file was not found")
 
     gradle = gradle_path.read_text(encoding="utf-8")
-    missing = [item for item in DEPENDENCIES if item not in gradle]
-    if missing:
+    missing_implementation = [item for item in DEPENDENCIES if item not in gradle]
+    missing_test = [item for item in TEST_DEPENDENCIES if item not in gradle]
+    if missing_implementation or missing_test:
         if gradle_path.name.endswith(".kts"):
-            lines = "".join(f'    implementation("{item}")\n' for item in missing)
+            lines = "".join(f'    implementation("{item}")\n' for item in missing_implementation)
+            lines += "".join(f'    testImplementation("{item}")\n' for item in missing_test)
         else:
-            lines = "".join(f"    implementation '{item}'\n" for item in missing)
+            lines = "".join(f"    implementation '{item}'\n" for item in missing_implementation)
+            lines += "".join(f"    testImplementation '{item}'\n" for item in missing_test)
 
         dependency_block = re.search(r"(?m)^dependencies\s*\{", gradle)
         if dependency_block:
@@ -112,7 +133,7 @@ def main() -> None:
 
         gradle_path.write_text(gradle, encoding="utf-8")
 
-    print("Applied Android Credential Manager POC bridge and stable dependencies.")
+    print("Applied Android Credential Manager POC bridge, Gmail semantic analyzer, and JVM test dependencies.")
 
 
 if __name__ == "__main__":

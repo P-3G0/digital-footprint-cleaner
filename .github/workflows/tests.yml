@@ -1,6 +1,9 @@
 name: Python tests
 on:
   push:
+    branches:
+      - main
+      - feature/multiplatform-foundation
   pull_request:
 jobs:
   test:

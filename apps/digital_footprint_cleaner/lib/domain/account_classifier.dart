@@ -10,9 +10,14 @@ class AccountClassifier {
     final findings = <AccountFinding>[];
 
     for (final service in catalog) {
-      final matched = evidence.where((item) {
+      final domainEvidence = evidence.where((item) {
         if (item.type != EvidenceType.senderDomain &&
-            item.type != EvidenceType.linkDomain) {
+            item.type != EvidenceType.linkDomain &&
+            item.type != EvidenceType.messagePattern) {
+          return false;
+        }
+        if (item.type == EvidenceType.messagePattern &&
+            item.semanticCategory == null) {
           return false;
         }
         final domain = _normalizeDomain(item.observedValue);
@@ -23,12 +28,51 @@ class AccountClassifier {
               (domain == normalizedCandidate ||
                   domain.endsWith('.$normalizedCandidate'));
         });
-      }).toList();
+      }).toList(growable: false);
+
+      if (domainEvidence.isEmpty) continue;
+
+      final strongSemanticDomains = domainEvidence
+          .where((item) =>
+              item.type == EvidenceType.messagePattern &&
+              item.semanticCategory != MessageSemanticCategory.marketing)
+          .map((item) => _normalizeDomain(item.observedValue))
+          .whereType<String>()
+          .toSet();
+      final marketingDomains = domainEvidence
+          .where((item) =>
+              item.type == EvidenceType.messagePattern &&
+              item.semanticCategory == MessageSemanticCategory.marketing)
+          .map((item) => _normalizeDomain(item.observedValue))
+          .whereType<String>()
+          .toSet();
+
+      final matched = domainEvidence.where((item) {
+        final domain = _normalizeDomain(item.observedValue);
+        if (item.type == EvidenceType.linkDomain &&
+            domain != null &&
+            marketingDomains.contains(domain) &&
+            !strongSemanticDomains.contains(domain)) {
+          // A newsletter/footer link is not treated as account evidence.
+          return false;
+        }
+        if (item.type == EvidenceType.messagePattern &&
+            item.semanticCategory == MessageSemanticCategory.marketing) {
+          // Keep marketing context only when independent sender evidence
+          // already identifies the service; it never creates a finding.
+          return domainEvidence.any((candidate) =>
+              candidate.type == EvidenceType.senderDomain &&
+              _normalizeDomain(candidate.observedValue) == domain);
+        }
+        return item.type == EvidenceType.senderDomain ||
+            item.type == EvidenceType.linkDomain ||
+            item.type == EvidenceType.messagePattern;
+      }).toList(growable: false);
 
       if (matched.isEmpty) continue;
 
-      // Independent evidence types increase confidence without allowing
-      // repeated copies of the same signal to inflate the score.
+      // Independent evidence types contribute once each. Lifecycle/security
+      // signals are stronger than transactional mail; marketing contributes 0.
       final weights = <double>[];
       if (matched.any((e) => e.type == EvidenceType.senderDomain)) {
         weights.add(0.35);
@@ -36,6 +80,17 @@ class AccountClassifier {
       if (matched.any((e) => e.type == EvidenceType.linkDomain)) {
         weights.add(0.25);
       }
+      if (matched.any((e) =>
+          e.type == EvidenceType.messagePattern &&
+          (e.semanticCategory == MessageSemanticCategory.accountLifecycle ||
+              e.semanticCategory == MessageSemanticCategory.accountSecurity))) {
+        weights.add(0.45);
+      } else if (matched.any((e) =>
+          e.type == EvidenceType.messagePattern &&
+          e.semanticCategory == MessageSemanticCategory.transactional)) {
+        weights.add(0.15);
+      }
+
       final confidence = (1 -
               weights.fold<double>(
                   1, (remaining, weight) => remaining * (1 - weight)))

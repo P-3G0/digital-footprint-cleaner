@@ -9,6 +9,14 @@ abstract interface class AccountFindingRepository {
 
   Future<void> add(AccountFinding finding);
 
+  /// Adds previously unseen evidence to an existing finding without changing
+  /// its review status or duplicating evidence already stored for that domain.
+  Future<void> mergeEvidence(
+    AccountFinding finding, {
+    required List<AccountEvidence> evidence,
+    required double confidence,
+  });
+
   Future<void> updateStatus(AccountFinding finding, FindingStatus status);
 }
 
@@ -46,6 +54,37 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
       throw StateError('Cannot add a finding that already has a persisted identity.');
     }
     _findings.add(_findingWithId(finding, _nextId++));
+  }
+
+  @override
+  Future<void> mergeEvidence(
+    AccountFinding finding, {
+    required List<AccountEvidence> evidence,
+    required double confidence,
+  }) async {
+    final id = finding.id;
+    if (id == null) {
+      throw StateError('Cannot merge evidence into a finding without an identity.');
+    }
+    final index = _findings.indexWhere((item) => item.id == id);
+    if (index < 0) throw StateError('No finding exists with identity $id.');
+    final stored = _findings[index];
+    if (stored.primaryDomain != finding.primaryDomain ||
+        stored.serviceName != finding.serviceName) {
+      throw StateError('Finding identity $id does not match the stored record.');
+    }
+    final merged = <String, AccountEvidence>{
+      for (final item in stored.evidence)
+        '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}': item,
+    };
+    for (final item in evidence) {
+      final key = '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}';
+      merged.putIfAbsent(key, () => item);
+    }
+    _findings[index] = stored.copyWith(
+      confidence: confidence > stored.confidence ? confidence : stored.confidence,
+      evidence: merged.values.toList(growable: false),
+    );
   }
 
   @override
@@ -138,6 +177,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
               description: evidence.description,
               observedAt: evidence.observedAt,
               observedValue: evidence.observedValue,
+              semanticCategory: evidence.semanticCategory,
             ),
           );
     }
@@ -186,8 +226,60 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
                 description: evidence.description,
                 observedAt: Value(evidence.observedAt),
                 observedValue: Value(evidence.observedValue),
+                semanticCategory: Value(evidence.semanticCategory),
               ),
             );
+      }
+    });
+  }
+
+  @override
+  Future<void> mergeEvidence(
+    AccountFinding finding, {
+    required List<AccountEvidence> evidence,
+    required double confidence,
+  }) async {
+    final id = finding.id;
+    if (id == null) {
+      throw StateError('Cannot merge evidence into a finding without an identity.');
+    }
+    await _database.transaction(() async {
+      final rows = await (_database.select(_database.accountFindings)
+            ..where((row) => row.id.equals(id)))
+          .get();
+      if (rows.isEmpty) throw StateError('No finding exists with identity $id.');
+      final stored = rows.single;
+      if (stored.primaryDomain != finding.primaryDomain ||
+          stored.serviceName != finding.serviceName) {
+        throw StateError('Finding identity $id does not match the stored record.');
+      }
+
+      final existingRows = await (_database.select(_database.accountEvidenceEntries)
+            ..where((row) => row.findingId.equals(id)))
+          .get();
+      final knownEvidence = existingRows
+          .map((row) => '${row.type.name}|${(row.observedValue ?? '').toLowerCase()}|${row.semanticCategory?.name ?? ''}')
+          .toSet();
+
+      for (final item in evidence) {
+        final key = '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}';
+        if (!knownEvidence.add(key)) continue;
+        await _database.into(_database.accountEvidenceEntries).insert(
+          AccountEvidenceEntriesCompanion.insert(
+            findingId: id,
+            type: item.type,
+            description: item.description,
+            observedAt: Value(item.observedAt),
+            observedValue: Value(item.observedValue),
+            semanticCategory: Value(item.semanticCategory),
+          ),
+        );
+      }
+
+      if (confidence > stored.confidence) {
+        await (_database.update(_database.accountFindings)
+              ..where((row) => row.id.equals(id)))
+            .write(AccountFindingsCompanion(confidence: Value(confidence)));
       }
     });
   }

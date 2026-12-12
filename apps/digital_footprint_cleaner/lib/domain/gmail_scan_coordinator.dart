@@ -45,18 +45,35 @@ class GmailLinkDomainAggregate {
   final DateTime? latestMessageAt;
 }
 
+/// A bounded, privacy-minimized semantic signal associated with a domain.
+class GmailSemanticSignalAggregate {
+  const GmailSemanticSignalAggregate({
+    required this.domain,
+    required this.category,
+    required this.messageCount,
+    this.latestMessageAt,
+  });
+
+  final String domain;
+  final MessageSemanticCategory category;
+  final int messageCount;
+  final DateTime? latestMessageAt;
+}
+
 /// A bounded scan result containing aggregates only.
 class GmailSenderScanBatch {
   const GmailSenderScanBatch({
     required this.scannedMessageCount,
     required this.senderDomains,
     this.linkDomains = const [],
+    this.semanticSignals = const [],
     this.truncated = false,
   });
 
   final int scannedMessageCount;
   final List<GmailSenderDomainAggregate> senderDomains;
   final List<GmailLinkDomainAggregate> linkDomains;
+  final List<GmailSemanticSignalAggregate> semanticSignals;
   final bool truncated;
 }
 
@@ -218,6 +235,39 @@ class GmailScanCoordinator {
       );
     }
 
+    final semanticKeys = <String>{};
+    for (final aggregate in batch.semanticSignals) {
+      final domain = _normalizeDomain(aggregate.domain);
+      if (domain == null ||
+          aggregate.messageCount < 1 ||
+          aggregate.messageCount > batch.scannedMessageCount) {
+        throw StateError('The Gmail scanner returned invalid semantic evidence.');
+      }
+      final key = domain + ':' + aggregate.category.name;
+      if (!semanticKeys.add(key)) {
+        throw StateError('The Gmail scanner returned duplicate semantic evidence.');
+      }
+      final count = aggregate.messageCount.toString();
+      evidence.add(
+        AccountEvidence(
+          type: EvidenceType.messagePattern,
+          description: switch (aggregate.category) {
+            MessageSemanticCategory.accountLifecycle =>
+              'Messaggio con segnale di registrazione/verifica account osservato in ' + count + ' comunicazioni',
+            MessageSemanticCategory.accountSecurity =>
+              'Messaggio con segnale di sicurezza/accesso account osservato in ' + count + ' comunicazioni',
+            MessageSemanticCategory.transactional =>
+              'Messaggio transazionale (ordine, pagamento o fattura) osservato in ' + count + ' comunicazioni',
+            MessageSemanticCategory.marketing =>
+              'Messaggio promozionale/newsletter osservato in ' + count + ' comunicazioni; non prova un account',
+          },
+          observedAt: aggregate.latestMessageAt,
+          observedValue: domain,
+          semanticCategory: aggregate.category,
+        ),
+      );
+    }
+
     final findings = _classifier.classify(evidence);
     final classifiedEvidenceValues = findings
         .expand((finding) => finding.evidence)
@@ -235,6 +285,29 @@ class GmailScanCoordinator {
     }
     for (final entry in unclassifiedEvidence.entries) {
       final domain = entry.key;
+      final domainEvidence = entry.value;
+      final hasSenderEvidence = domainEvidence.any(
+        (item) => item.type == EvidenceType.senderDomain,
+      );
+      final hasNonMarketingSemantic = evidence.any(
+        (item) =>
+            item.type == EvidenceType.messagePattern &&
+            item.observedValue == domain &&
+            item.semanticCategory != MessageSemanticCategory.marketing,
+      );
+      final hasMarketingSemantic = evidence.any(
+        (item) =>
+            item.type == EvidenceType.messagePattern &&
+            item.observedValue == domain &&
+            item.semanticCategory == MessageSemanticCategory.marketing,
+      );
+      // A newsletter's link hosts are not promoted to possible accounts unless
+      // the same domain also appears as a sender or has a stronger signal.
+      if (!hasSenderEvidence &&
+          hasMarketingSemantic &&
+          !hasNonMarketingSemantic) {
+        continue;
+      }
       final isInfrastructure = _isMailInfrastructureDomain(domain);
       findings.add(
         AccountFinding(
@@ -250,20 +323,38 @@ class GmailScanCoordinator {
     }
 
     final existing = await _repository.getAll();
-    final knownDomains = existing
-        .map((finding) => finding.primaryDomain.toLowerCase())
-        .toSet();
+    final existingByDomain = {
+      for (final finding in existing) finding.primaryDomain.toLowerCase(): finding,
+    };
     var inserted = 0;
     for (final finding in findings) {
-      if (knownDomains.add(finding.primaryDomain.toLowerCase())) {
+      final key = finding.primaryDomain.toLowerCase();
+      final stored = existingByDomain[key];
+      if (stored == null) {
         await _repository.add(finding);
         inserted++;
+      } else {
+        // A later scan can reveal a different evidence type for the same
+        // service. Merge it locally instead of silently discarding it.
+        await _repository.mergeEvidence(
+          stored,
+          evidence: finding.evidence,
+          confidence: finding.confidence,
+        );
       }
     }
 
+    final refreshed = await _repository.getAll();
+    final refreshedByDomain = {
+      for (final finding in refreshed) finding.primaryDomain.toLowerCase(): finding,
+    };
+    final resultFindings = findings
+        .map((finding) => refreshedByDomain[finding.primaryDomain.toLowerCase()] ?? finding)
+        .toList(growable: false);
+
     return GmailScanResult(
       scannedMessageCount: batch.scannedMessageCount,
-      matchedFindings: List<AccountFinding>.unmodifiable(findings),
+      matchedFindings: List<AccountFinding>.unmodifiable(resultFindings),
       newFindingsCount: inserted,
       truncated: batch.truncated,
     );

@@ -8,7 +8,7 @@ import 'package:digital_footprint_cleaner/domain/service_definition.dart';
 class FakeGmailSenderMetadataScanner implements GmailSenderMetadataScanner {
   FakeGmailSenderMetadataScanner(this.batch);
 
-  final GmailSenderScanBatch? batch;
+  GmailSenderScanBatch? batch;
   String? receivedEmail;
   int? receivedMaxMessages;
   int? receivedLookbackDays;
@@ -189,15 +189,12 @@ void main() {
     expect(await repository.getAll(), hasLength(1));
   });
 
-  test('repeated scans do not create duplicate service findings', () async {
+  test('repeated scans merge new evidence without duplicating a service', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       const GmailSenderScanBatch(
         scannedMessageCount: 1,
         senderDomains: [
-          GmailSenderDomainAggregate(
-            domain: 'example.test',
-            messageCount: 1,
-          ),
+          GmailSenderDomainAggregate(domain: 'example.test', messageCount: 1),
         ],
       ),
     );
@@ -209,11 +206,25 @@ void main() {
     );
 
     final first = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    scanner.batch = const GmailSenderScanBatch(
+      scannedMessageCount: 1,
+      senderDomains: [],
+      linkDomains: [
+        GmailLinkDomainAggregate(domain: 'example.test', messageCount: 1),
+      ],
+    );
     final second = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    final third = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    final stored = await repository.getAll();
 
     expect(first.newFindingsCount, 1);
     expect(second.newFindingsCount, 0);
-    expect(await repository.getAll(), hasLength(1));
+    expect(third.newFindingsCount, 0);
+    expect(stored, hasLength(1));
+    expect(stored.single.evidence.map((item) => item.type).toSet(),
+        {EvidenceType.senderDomain, EvidenceType.linkDomain});
+    expect(second.matchedFindings.single.evidence, hasLength(2));
+    expect(third.matchedFindings.single.evidence, hasLength(2));
   });
 
   test('consent cancellation does not persist findings', () async {
@@ -293,4 +304,81 @@ void main() {
     expect(completedResult.truncated, isTrue);
     expect(completedResult.matchedFindings, isEmpty);
   });
+  test('promotes an explicit account lifecycle message above a plain link signal', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(
+        scannedMessageCount: 1,
+        senderDomains: [],
+        linkDomains: [
+          GmailLinkDomainAggregate(
+            domain: 'example.test',
+            messageCount: 1,
+          ),
+        ],
+        semanticSignals: [
+          GmailSemanticSignalAggregate(
+            domain: 'example.test',
+            category: MessageSemanticCategory.accountLifecycle,
+            messageCount: 1,
+          ),
+        ],
+      ),
+    );
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: repository,
+    );
+
+    final result = (await coordinator.scan(
+      verifiedEmail: 'owner@example.test',
+    ))!;
+
+    expect(result.matchedFindings, hasLength(1));
+    expect(result.matchedFindings.single.primaryDomain, 'example.test');
+    expect(result.matchedFindings.single.confidence, closeTo(0.5875, 0.000001));
+    expect(
+      result.matchedFindings.single.evidence.any(
+        (item) => item.semanticCategory == MessageSemanticCategory.accountLifecycle,
+      ),
+      isTrue,
+    );
+  });
+
+  test('does not create an unknown service from a newsletter-only link domain', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(
+        scannedMessageCount: 1,
+        senderDomains: [],
+        linkDomains: [
+          GmailLinkDomainAggregate(
+            domain: 'newsletter-link.invalid',
+            messageCount: 1,
+          ),
+        ],
+        semanticSignals: [
+          GmailSemanticSignalAggregate(
+            domain: 'newsletter-link.invalid',
+            category: MessageSemanticCategory.marketing,
+            messageCount: 1,
+          ),
+        ],
+      ),
+    );
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: repository,
+    );
+
+    final result = (await coordinator.scan(
+      verifiedEmail: 'owner@example.test',
+    ))!;
+
+    expect(result.matchedFindings, isEmpty);
+    expect(await repository.getAll(), isEmpty);
+  });
+
 }

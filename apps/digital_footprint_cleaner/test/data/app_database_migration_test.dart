@@ -16,7 +16,7 @@ void main() {
         file,
         setup: (db) {
           // Recreate the version 1 schema: the same tables, before the
-          // confidence validation triggers were introduced in version 2.
+          // confidence triggers (v2) and semantic evidence column (v3).
           db.execute('''
             CREATE TABLE account_findings (
               id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -55,16 +55,16 @@ void main() {
     );
 
     try {
-      // Opening the database runs the v1 -> v2 migration.
+      // Opening the database runs the v1 -> v3 migration.
       await database.customSelect('SELECT 1').get();
-      // Compare the migrated database with the schema produced by a fresh v2 install.
+      // Compare the migrated database with the schema produced by a fresh v3 install.
       await database.validateDatabaseSchema();
 
       final findings = await database.select(database.accountFindings).get();
       final evidence =
           await database.select(database.accountEvidenceEntries).get();
 
-      expect(database.schemaVersion, 2);
+      expect(database.schemaVersion, 3);
       expect(findings, hasLength(1));
       expect(findings.single.id, 7);
       expect(findings.single.serviceName, 'Spotify');
@@ -72,6 +72,7 @@ void main() {
       expect(evidence.single.id, 11);
       expect(evidence.single.findingId, 7);
       expect(evidence.single.observedValue, 'spotify.com');
+      expect(evidence.single.semanticCategory, isNull);
 
       await expectLater(
         database.customStatement("""

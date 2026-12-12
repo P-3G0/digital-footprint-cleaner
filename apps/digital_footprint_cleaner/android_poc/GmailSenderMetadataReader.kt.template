@@ -10,8 +10,9 @@ import android.util.Base64
 
 /**
  * Bounded Gmail reader. It reads message content only inside this Android
- * helper to extract link hosts. Bodies, subjects, URLs, snippets, message IDs
- * and access tokens never cross the Flutter channel or leave the device.
+ * helper to extract link hosts and classify message semantics. Bodies,
+ * subjects, URLs, snippets, message IDs and access tokens never cross the
+ * Flutter channel or leave the device. Only domain/category aggregates do.
  */
 internal class GmailSenderMetadataReader(
     private val connectionFactory: (URL) -> HttpURLConnection = {
@@ -24,10 +25,18 @@ internal class GmailSenderMetadataReader(
         val latestMessageAtEpochMillis: Long?,
     )
 
+    data class SemanticAggregate(
+        val domain: String,
+        val category: String,
+        val messageCount: Int,
+        val latestMessageAtEpochMillis: Long?,
+    )
+
     data class ScanBatch(
         val scannedMessageCount: Int,
         val senderDomains: List<DomainAggregate>,
         val linkDomains: List<DomainAggregate>,
+        val semanticSignals: List<SemanticAggregate>,
         val truncated: Boolean,
     )
 
@@ -46,6 +55,7 @@ internal class GmailSenderMetadataReader(
         val query = "after:$afterSeconds"
         val aggregates = linkedMapOf<String, MutableAggregate>()
         val linkAggregates = linkedMapOf<String, MutableAggregate>()
+        val semanticAggregates = linkedMapOf<Pair<String, String>, MutableAggregate>()
         var scanned = 0
         var pageToken: String? = null
         var hasMore = false
@@ -90,10 +100,34 @@ internal class GmailSenderMetadataReader(
                     aggregate.count++
                     if (internalDate != null && (aggregate.latest == null || internalDate > aggregate.latest!!)) aggregate.latest = internalDate
                 }
-                for (linkDomain in extractLinkDomains(metadata)) {
+                val messageLinkDomains = extractLinkDomains(metadata)
+                for (linkDomain in messageLinkDomains) {
                     val aggregate = linkAggregates.getOrPut(linkDomain) { MutableAggregate() }
                     aggregate.count++
                     if (internalDate != null && (aggregate.latest == null || internalDate > aggregate.latest!!)) aggregate.latest = internalDate
+                }
+
+                val semanticCategory = analyzeMessage(metadata)
+                if (semanticCategory != GmailMessageSemanticCategory.NONE) {
+                    // Account lifecycle/security/transactional wording is
+                    // associated only with the sender, avoiding attribution of
+                    // a footer/social link to the service that sent the email.
+                    // Marketing is different: it is attached to link hosts so
+                    // newsletter links can be suppressed as weak account leads.
+                    // The message text itself never leaves this native method.
+                    val evidenceDomains = if (
+                        semanticCategory == GmailMessageSemanticCategory.MARKETING
+                    ) {
+                        (messageLinkDomains + listOfNotNull(domain)).distinct()
+                    } else {
+                        listOfNotNull(domain)
+                    }
+                    for (evidenceDomain in evidenceDomains) {
+                        val key = evidenceDomain to semanticCategory.name
+                        val aggregate = semanticAggregates.getOrPut(key) { MutableAggregate() }
+                        aggregate.count++
+                        if (internalDate != null && (aggregate.latest == null || internalDate > aggregate.latest!!)) aggregate.latest = internalDate
+                    }
                 }
                 onProgress(scanned, estimatedTotal, (aggregates.keys + linkAggregates.keys).size)
             }
@@ -110,6 +144,9 @@ internal class GmailSenderMetadataReader(
             },
             linkDomains = linkAggregates.map { (domain, value) ->
                 DomainAggregate(domain, value.count, value.latest)
+            },
+            semanticSignals = semanticAggregates.map { (key, value) ->
+                SemanticAggregate(key.first, key.second, value.count, value.latest)
             },
             truncated = hasMore,
         )
@@ -286,6 +323,56 @@ internal class GmailSenderMetadataReader(
         return null
     }
 
+    private fun analyzeMessage(message: JSONObject): GmailMessageSemanticCategory {
+        val payload = message.optJSONObject("payload") ?: return GmailMessageSemanticCategory.NONE
+        val headers = payload.optJSONArray("headers")
+        var subject: String? = null
+        if (headers != null) {
+            for (index in 0 until headers.length()) {
+                val header = headers.optJSONObject(index) ?: continue
+                if (header.optString("name").equals("Subject", ignoreCase = true)) {
+                    subject = header.optString("value").take(120_000)
+                    break
+                }
+            }
+        }
+
+        val encodedParts = mutableListOf<Pair<String, String>>()
+        collectTextPartsBounded(payload, encodedParts)
+        val decodedParts = encodedParts.mapNotNull { (_, encoded) ->
+            if (encoded.isBlank() || encoded.length > MAX_ENCODED_BODY_CHARS) return@mapNotNull null
+            try {
+                String(
+                    Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
+                    Charsets.UTF_8,
+                ).take(MAX_SEMANTIC_PART_CHARS)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+        return GmailMessageSemanticAnalyzer.analyze(subject, decodedParts)
+    }
+
+    private fun collectTextPartsBounded(
+        part: JSONObject,
+        output: MutableList<Pair<String, String>>,
+    ) {
+        if (output.size >= MAX_SEMANTIC_BODY_PARTS) return
+        val mime = part.optString("mimeType").lowercase(Locale.ROOT)
+        if (mime == "text/plain" || mime == "text/html") {
+            val data = part.optJSONObject("body")?.optString("data").orEmpty()
+            if (data.isNotBlank() && data.length <= MAX_ENCODED_BODY_CHARS) {
+                output.add(mime to data)
+            }
+        }
+        val children = part.optJSONArray("parts") ?: return
+        for (i in 0 until children.length()) {
+            if (output.size >= MAX_SEMANTIC_BODY_PARTS) break
+            val child = children.optJSONObject(i) ?: continue
+            collectTextPartsBounded(child, output)
+        }
+    }
+
     private fun extractLinkDomains(message: JSONObject): Set<String> {
         val found = linkedSetOf<String>()
         val payload = message.optJSONObject("payload") ?: return found
@@ -436,6 +523,8 @@ internal class GmailSenderMetadataReader(
         const val INITIAL_BACKOFF_MILLIS = 1000L
         const val MAX_BACKOFF_MILLIS = 30000L
         const val MAX_ENCODED_BODY_CHARS = 700000
+        const val MAX_SEMANTIC_BODY_PARTS = 12
+        const val MAX_SEMANTIC_PART_CHARS = 120000
         val URL_REGEX = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
         val HTML_HREF_REGEX = Regex("""(?is)href\s*=\s*["'](https?://[^"']+)["']""")
         val REDIRECT_QUERY_KEYS = setOf("url", "u", "target", "redirect", "dest", "destination", "continue", "link")

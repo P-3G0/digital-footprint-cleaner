@@ -57,6 +57,22 @@ class GmailLinkDomainAggregate {
   final DateTime? latestMessageAt;
 }
 
+/// A local semantic category aggregated against a domain. The source message
+/// text is discarded in Android and never crosses the platform channel.
+class GmailSemanticSignalAggregate {
+  const GmailSemanticSignalAggregate({
+    required this.domain,
+    required this.category,
+    required this.messageCount,
+    this.latestMessageAt,
+  });
+
+  final String domain;
+  final String category;
+  final int messageCount;
+  final DateTime? latestMessageAt;
+}
+
 /// Bounded Gmail scan result. No message identifiers or message content exist
 /// in this model or cross the platform channel.
 class GmailSenderMetadataScan {
@@ -66,6 +82,7 @@ class GmailSenderMetadataScan {
     required this.truncated,
     required this.senderDomains,
     required this.linkDomains,
+    required this.semanticSignals,
   });
 
   final String authorizedEmail;
@@ -73,6 +90,7 @@ class GmailSenderMetadataScan {
   final bool truncated;
   final List<GmailSenderDomainAggregate> senderDomains;
   final List<GmailLinkDomainAggregate> linkDomains;
+  final List<GmailSemanticSignalAggregate> semanticSignals;
 }
 
 /// Android bridge for Google AuthorizationClient.
@@ -178,6 +196,7 @@ class AndroidGmailAuthorizationProvider {
     final truncated = response['truncated'];
     final rawDomains = response['senderDomains'];
     final rawLinkDomains = response['linkDomains'];
+    final rawSemanticSignals = response['semanticSignals'];
     if (authorizedEmail is! String ||
         authorizedEmail.trim().toLowerCase() != email.toLowerCase() ||
         scanned is! int ||
@@ -185,7 +204,8 @@ class AndroidGmailAuthorizationProvider {
         scanned > maxMessages ||
         truncated is! bool ||
         rawDomains is! List ||
-        rawLinkDomains is! List) {
+        rawLinkDomains is! List ||
+        rawSemanticSignals is! List) {
       throw PlatformException(
         code: 'invalid_scan_response',
         message: 'Gmail returned an invalid scan result.',
@@ -257,12 +277,56 @@ class AndroidGmailAuthorizationProvider {
       );
     }
 
+    const allowedSemanticCategories = <String>{
+      'ACCOUNT_LIFECYCLE',
+      'ACCOUNT_SECURITY',
+      'TRANSACTIONAL',
+      'MARKETING',
+    };
+    final semanticSignals = <GmailSemanticSignalAggregate>[];
+    for (final item in rawSemanticSignals) {
+      if (item is! Map) {
+        throw PlatformException(
+          code: 'invalid_scan_response',
+          message: 'Gmail returned invalid semantic metadata.',
+        );
+      }
+      final domain = item['domain'];
+      final category = item['category'];
+      final count = item['messageCount'];
+      final latest = item['latestMessageAtEpochMillis'];
+      if (domain is! String ||
+          domain.isEmpty ||
+          category is! String ||
+          !allowedSemanticCategories.contains(category) ||
+          count is! int ||
+          count < 1 ||
+          count > scanned ||
+          (latest != null && latest is! int)) {
+        throw PlatformException(
+          code: 'invalid_scan_response',
+          message: 'Gmail returned invalid semantic metadata.',
+        );
+      }
+      semanticSignals.add(
+        GmailSemanticSignalAggregate(
+          domain: domain,
+          category: category,
+          messageCount: count,
+          latestMessageAt: latest is int
+              ? DateTime.fromMillisecondsSinceEpoch(latest, isUtc: true)
+              : null,
+        ),
+      );
+    }
+
     return GmailSenderMetadataScan(
       authorizedEmail: authorizedEmail.trim(),
       scannedMessageCount: scanned,
       truncated: truncated,
       senderDomains: List.unmodifiable(domains),
       linkDomains: List.unmodifiable(linkDomains),
+      semanticSignals: List.unmodifiable(semanticSignals),
     );
   }
 

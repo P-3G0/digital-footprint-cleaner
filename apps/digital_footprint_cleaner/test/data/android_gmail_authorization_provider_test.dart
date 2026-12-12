@@ -19,6 +19,7 @@ void main() {
               'cancelled': true,
               'senderDomains': <Object>[],
               'linkDomains': <Object>[],
+              'semanticSignals': <Object>[],
             });
 
     final provider = AndroidGmailAuthorizationProvider(channel: channel);
@@ -51,6 +52,14 @@ void main() {
             'latestMessageAtEpochMillis': 1796812800000,
           },
         ],
+        'semanticSignals': <Object>[
+          <String, Object?>{
+            'domain': 'service.example',
+            'category': 'ACCOUNT_LIFECYCLE',
+            'messageCount': 1,
+            'latestMessageAtEpochMillis': 1796812800000,
+          },
+        ],
       };
     });
 
@@ -75,6 +84,9 @@ void main() {
     expect(result.senderDomains.single.latestMessageAt, isNotNull);
     expect(result.linkDomains.single.domain, 'service.example');
     expect(result.linkDomains.single.messageCount, 1);
+    expect(result.semanticSignals.single.domain, 'service.example');
+    expect(result.semanticSignals.single.category, 'ACCOUNT_LIFECYCLE');
+    expect(result.semanticSignals.single.messageCount, 1);
   });
 
   test('rejects scan bounds outside privacy limits before native call', () async {
@@ -106,6 +118,7 @@ void main() {
         'truncated': true,
         'senderDomains': <Object>[],
               'linkDomains': <Object>[],
+              'semanticSignals': <Object>[],
       };
     });
 
@@ -133,6 +146,7 @@ void main() {
                 },
               ],
               'linkDomains': <Object>[],
+              'semanticSignals': <Object>[],
             });
 
     final provider = AndroidGmailAuthorizationProvider(channel: channel);

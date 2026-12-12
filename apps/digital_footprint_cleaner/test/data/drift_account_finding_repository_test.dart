@@ -19,8 +19,8 @@ void main() {
     await database.close();
   });
 
-  test('uses schema version 2', () {
-    expect(database.schemaVersion, 2);
+  test('uses schema version 3', () {
+    expect(database.schemaVersion, 3);
   });
 
   test('getAll returns an immutable empty list when no findings exist', () async {
@@ -444,4 +444,72 @@ void main() {
       isEmpty,
     );
   });
+  test('persists semantic category with evidence', () async {
+    await repository.add(
+      AccountFinding(
+        serviceName: 'Spotify',
+        primaryDomain: 'spotify.com',
+        category: 'Streaming',
+        confidence: 0.9,
+        evidence: const [
+          AccountEvidence(
+            type: EvidenceType.messagePattern,
+            description: 'Verifica email',
+            observedValue: 'spotify.com',
+            semanticCategory: MessageSemanticCategory.accountLifecycle,
+          ),
+        ],
+      ),
+    );
+
+    final loaded = await repository.getAll();
+    expect(
+      loaded.single.evidence.single.semanticCategory,
+      MessageSemanticCategory.accountLifecycle,
+    );
+  });
+
+  test('merges different semantic categories without collapsing them', () async {
+    await repository.add(
+      AccountFinding(
+        serviceName: 'Spotify',
+        primaryDomain: 'spotify.com',
+        category: 'Streaming',
+        confidence: 0.5,
+        evidence: const [
+          AccountEvidence(
+            type: EvidenceType.messagePattern,
+            description: 'Newsletter',
+            observedValue: 'spotify.com',
+            semanticCategory: MessageSemanticCategory.marketing,
+          ),
+        ],
+      ),
+    );
+    final stored = (await repository.getAll()).single;
+    await repository.mergeEvidence(
+      stored,
+      evidence: const [
+        AccountEvidence(
+          type: EvidenceType.messagePattern,
+          description: 'Conferma account',
+          observedValue: 'spotify.com',
+          semanticCategory: MessageSemanticCategory.accountLifecycle,
+        ),
+      ],
+      confidence: 0.8,
+    );
+
+    final loaded = (await repository.getAll()).single;
+    expect(loaded.evidence, hasLength(2));
+    expect(
+      loaded.evidence.map((item) => item.semanticCategory).toSet(),
+      {
+        MessageSemanticCategory.marketing,
+        MessageSemanticCategory.accountLifecycle,
+      },
+    );
+    expect(loaded.confidence, 0.8);
+  });
+
 }

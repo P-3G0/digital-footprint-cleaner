@@ -629,6 +629,14 @@ class MainActivity : FlutterActivity() {
                                                     "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
                                                 )
                                             },
+                                            "semanticSignals" to batch.semanticSignals.map { item ->
+                                                mapOf(
+                                                    "domain" to item.domain,
+                                                    "category" to item.category,
+                                                    "messageCount" to item.messageCount,
+                                                    "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
+                                                )
+                                            },
                                         ),
                                     )
                                 }
