@@ -306,7 +306,9 @@ class _HomeShellState extends State<HomeShell> {
                       repository: widget.repository,
                       scanResult: result,
                     );
-                    _selectedIndex = 1;
+                    // Keep the user on the scan screen when it was interrupted,
+                    // so the partial-save notice and retry action remain visible.
+                    if (!result.interrupted) _selectedIndex = 1;
                   });
                 }
                 return result;
