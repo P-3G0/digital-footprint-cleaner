@@ -271,6 +271,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
             description: item.description,
             observedAt: Value(item.observedAt),
             observedValue: Value(item.observedValue),
+            semanticCategory: Value(item.semanticCategory),
           ),
         );
       }
