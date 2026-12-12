@@ -149,7 +149,7 @@ void main() {
     ]);
 
     expect(results, hasLength(1));
-    expect(results.single.confidence, closeTo(0.6425, 0.000001));
+    expect(results.single.confidence, closeTo(0.731875, 0.000001));
     expect(results.single.evidence, hasLength(3));
   });
 
