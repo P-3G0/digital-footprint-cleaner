@@ -92,13 +92,13 @@ internal object GmailMessageSemanticAnalyzer {
 
     private fun normalize(raw: String): String {
         return raw
-            .replace(Regex("""(?is)<(script|style)\\b[^>]*>.*?</\\1>"""), " ")
+            .replace(Regex("""(?is)<(script|style)\b[^>]*>.*?</\1>"""), " ")
             .replace(Regex("""(?is)<[^>]+>"""), " ")
             .replace("&nbsp;", " ", ignoreCase = true)
             .replace("&amp;", "&", ignoreCase = true)
             .replace("&quot;", "\"", ignoreCase = true)
             .replace("&#39;", "'", ignoreCase = true)
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .lowercase()
     }
 }
