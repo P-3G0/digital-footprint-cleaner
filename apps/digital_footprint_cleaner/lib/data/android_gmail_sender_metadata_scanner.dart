@@ -34,6 +34,8 @@ class AndroidGmailSenderMetadataScanner implements scan.GmailSenderMetadataScann
     return scan.GmailSenderScanBatch(
       scannedMessageCount: result.scannedMessageCount,
       truncated: result.truncated,
+      interrupted: result.interrupted,
+      failureCode: result.failureCode,
       senderDomains: result.senderDomains
           .map(
             (item) => scan.GmailSenderDomainAggregate(
