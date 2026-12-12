@@ -108,10 +108,17 @@ internal class GmailSenderMetadataReader(
 
                 val semanticCategory = analyzeMessage(metadata)
                 if (semanticCategory != GmailMessageSemanticCategory.NONE) {
-                    // Associate the local semantic result with domains linked from
-                    // this message. If there are no links, use the sender domain.
+                    // Account lifecycle/security/transactional wording is
+                    // associated only with the sender, avoiding attribution of
+                    // a footer/social link to the service that sent the email.
+                    // Marketing is different: it is attached to link hosts so
+                    // newsletter links can be suppressed as weak account leads.
                     // The message text itself never leaves this native method.
-                    val evidenceDomains = messageLinkDomains.ifEmpty {
+                    val evidenceDomains = if (
+                        semanticCategory == GmailMessageSemanticCategory.MARKETING
+                    ) {
+                        (messageLinkDomains + listOfNotNull(domain)).distinct()
+                    } else {
                         listOfNotNull(domain)
                     }
                     for (evidenceDomain in evidenceDomains) {
