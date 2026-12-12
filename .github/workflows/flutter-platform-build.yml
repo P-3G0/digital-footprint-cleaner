@@ -70,7 +70,7 @@ jobs:
         run: python tool/prepare_android_credential_manager_poc.py
 
       - name: Run Gmail semantic JVM unit tests
-        run: cd android && ./gradlew testDebugUnitTest
+        run: cd android && ./gradlew :app:testDebugUnitTest
 
       - name: Configure stable Android release signing
         id: android_signing
