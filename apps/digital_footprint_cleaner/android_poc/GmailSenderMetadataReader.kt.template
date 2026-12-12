@@ -10,8 +10,9 @@ import android.util.Base64
 
 /**
  * Bounded Gmail reader. It reads message content only inside this Android
- * helper to extract link hosts. Bodies, subjects, URLs, snippets, message IDs
- * and access tokens never cross the Flutter channel or leave the device.
+ * helper to extract link hosts and classify message semantics. Bodies,
+ * subjects, URLs, snippets, message IDs and access tokens never cross the
+ * Flutter channel or leave the device. Only domain/category aggregates do.
  */
 internal class GmailSenderMetadataReader(
     private val connectionFactory: (URL) -> HttpURLConnection = {
