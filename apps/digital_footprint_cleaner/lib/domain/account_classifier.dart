@@ -16,6 +16,10 @@ class AccountClassifier {
             item.type != EvidenceType.messagePattern) {
           return false;
         }
+        if (item.type == EvidenceType.messagePattern &&
+            item.semanticCategory == null) {
+          return false;
+        }
         final domain = _normalizeDomain(item.observedValue);
         if (domain == null) return false;
         return service.domains.any((candidate) {
