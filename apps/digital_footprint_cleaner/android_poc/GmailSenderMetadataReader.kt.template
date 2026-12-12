@@ -284,7 +284,9 @@ internal class GmailSenderMetadataReader(
                     if (attempt < MAX_RETRY_ATTEMPTS) {
                         retryDelayMillis = retryDelay(null, attempt)
                     } else {
-                        throw GmailMetadataRequestException("message_metadata", null)
+                        val failure = GmailMetadataRequestException("message_metadata", null)
+                        failure.partialResults = results.toList()
+                        throw failure
                     }
                 } finally {
                     connection.disconnect()
