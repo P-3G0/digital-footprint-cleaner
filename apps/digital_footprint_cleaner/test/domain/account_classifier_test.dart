@@ -190,4 +190,16 @@ void main() {
     expect(results.single.confidence, closeTo(0.3625, 0.000001));
   });
 
+  test('ignores untyped message-pattern evidence even when a domain is present', () {
+    final results = classifier.classify(const [
+      AccountEvidence(
+        type: EvidenceType.messagePattern,
+        description: 'Unspecified message pattern',
+        observedValue: 'example.test',
+      ),
+    ]);
+
+    expect(results, isEmpty);
+  });
+
 }
