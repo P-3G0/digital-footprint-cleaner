@@ -128,4 +128,66 @@ void main() {
 
     expect(results.single.confidence, 0.35);
   });
+  test('lifecycle evidence increases confidence beyond sender and link domains', () {
+    final results = classifier.classify(const [
+      AccountEvidence(
+        type: EvidenceType.senderDomain,
+        description: 'Sender domain',
+        observedValue: 'example.test',
+      ),
+      AccountEvidence(
+        type: EvidenceType.linkDomain,
+        description: 'Link domain',
+        observedValue: 'example.test',
+      ),
+      AccountEvidence(
+        type: EvidenceType.messagePattern,
+        description: 'Account verification message',
+        observedValue: 'example.test',
+        semanticCategory: MessageSemanticCategory.accountLifecycle,
+      ),
+    ]);
+
+    expect(results, hasLength(1));
+    expect(results.single.confidence, closeTo(0.6425, 0.000001));
+    expect(results.single.evidence, hasLength(3));
+  });
+
+  test('marketing-only link evidence does not create an account finding', () {
+    final results = classifier.classify(const [
+      AccountEvidence(
+        type: EvidenceType.linkDomain,
+        description: 'Newsletter link',
+        observedValue: 'example.test',
+      ),
+      AccountEvidence(
+        type: EvidenceType.messagePattern,
+        description: 'Newsletter and unsubscribe footer',
+        observedValue: 'example.test',
+        semanticCategory: MessageSemanticCategory.marketing,
+      ),
+    ]);
+
+    expect(results, isEmpty);
+  });
+
+  test('transactional messages add weaker evidence than account lifecycle', () {
+    final results = classifier.classify(const [
+      AccountEvidence(
+        type: EvidenceType.linkDomain,
+        description: 'Order link',
+        observedValue: 'example.test',
+      ),
+      AccountEvidence(
+        type: EvidenceType.messagePattern,
+        description: 'Invoice and payment receipt',
+        observedValue: 'example.test',
+        semanticCategory: MessageSemanticCategory.transactional,
+      ),
+    ]);
+
+    expect(results, hasLength(1));
+    expect(results.single.confidence, closeTo(0.3625, 0.000001));
+  });
+
 }
