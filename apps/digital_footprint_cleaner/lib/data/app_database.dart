@@ -32,6 +32,9 @@ class AccountEvidenceEntries extends Table {
   DateTimeColumn get observedAt => dateTime().nullable()();
 
   TextColumn get observedValue => text().nullable()();
+
+  TextColumn get semanticCategory =>
+      textEnum<MessageSemanticCategory>().nullable()();
 }
 
 @DriftDatabase(tables: [AccountFindings, AccountEvidenceEntries])
@@ -47,7 +50,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   Future<void> _createConfidenceTriggers() async {
     await customStatement('''
@@ -80,6 +83,12 @@ class AppDatabase extends _$AppDatabase {
         onUpgrade: (m, from, to) async {
           if (from < 2) {
             await _createConfidenceTriggers();
+          }
+          if (from < 3) {
+            await m.addColumn(
+              accountEvidenceEntries,
+              accountEvidenceEntries.semanticCategory,
+            );
           }
         },
         beforeOpen: (details) async {
