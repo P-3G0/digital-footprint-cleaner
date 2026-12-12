@@ -38,6 +38,8 @@ internal class GmailSenderMetadataReader(
         val linkDomains: List<DomainAggregate>,
         val semanticSignals: List<SemanticAggregate>,
         val truncated: Boolean,
+        val interrupted: Boolean = false,
+        val failureCode: String? = null,
     )
 
     fun scan(
@@ -59,6 +61,8 @@ internal class GmailSenderMetadataReader(
         var scanned = 0
         var pageToken: String? = null
         var hasMore = false
+        var interrupted = false
+        var failureCode: String? = null
         var estimatedTotal: Int? = null
 
         while (scanned < maxMessages) {
@@ -89,9 +93,23 @@ internal class GmailSenderMetadataReader(
                 .mapNotNull { messages.optJSONObject(it)?.optString("id")?.takeIf(String::isNotBlank) }
                 .take(maxMessages - scanned)
 
-            // Gmail counts every inner request against quota and can throttle
-            // bursts inside a batch. Keep batches very small and pace them below.
-            for (metadata in getMetadataBatch(messageIds, accessToken)) {
+            // Preserve aggregates already processed if Gmail throttles a later
+            // metadata request. The caller persists them as an incomplete scan.
+            val metadataBatch = try {
+                getMetadataBatch(messageIds, accessToken)
+            } catch (error: GmailMetadataRequestException) {
+                interrupted = true
+                hasMore = true
+                failureCode = when {
+                    error.httpStatus == HttpURLConnection.HTTP_FORBIDDEN && error.safeReason == "rateLimitExceeded" -> "rate_limit_exceeded"
+                    error.httpStatus == HttpURLConnection.HTTP_FORBIDDEN && error.safeReason == "userRateLimitExceeded" -> "user_rate_limit_exceeded"
+                    error.httpStatus == HTTP_TOO_MANY_REQUESTS -> "rate_limit_exceeded"
+                    error.httpStatus != null -> "gmail_http_" + error.httpStatus
+                    else -> "gmail_network_error"
+                }
+                error.partialResults
+            }
+            for (metadata in metadataBatch) {
                 scanned++
                 val domain = extractSenderDomain(metadata)
                 val internalDate = metadata.optString("internalDate").toLongOrNull()
@@ -131,6 +149,7 @@ internal class GmailSenderMetadataReader(
                 }
                 onProgress(scanned, estimatedTotal, (aggregates.keys + linkAggregates.keys).size)
             }
+            if (interrupted) break
 
             pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
             hasMore = pageToken != null
@@ -149,6 +168,8 @@ internal class GmailSenderMetadataReader(
                 SemanticAggregate(key.first, key.second, value.count, value.latest)
             },
             truncated = hasMore,
+            interrupted = interrupted,
+            failureCode = failureCode,
         )
     }
 
@@ -257,12 +278,15 @@ internal class GmailSenderMetadataReader(
                         }
                     }
                 } catch (error: GmailMetadataRequestException) {
+                    error.partialResults = results.toList()
                     throw error
                 } catch (_: IOException) {
                     if (attempt < MAX_RETRY_ATTEMPTS) {
                         retryDelayMillis = retryDelay(null, attempt)
                     } else {
-                        throw GmailMetadataRequestException("message_metadata", null)
+                        val failure = GmailMetadataRequestException("message_metadata", null)
+                        failure.partialResults = results.toList()
+                        throw failure
                     }
                 } finally {
                     connection.disconnect()
@@ -515,13 +539,15 @@ internal class GmailSenderMetadataReader(
     private companion object {
         const val DAY_MILLIS = 24L * 60L * 60L * 1000L
         const val HTTP_TOO_MANY_REQUESTS = 429
-        const val BATCH_SIZE = 3
+        // Gmail processes inner batch requests concurrently. A single
+        // message per batch avoids quota bursts observed on real mailboxes.
+        const val BATCH_SIZE = 1
         const val MAX_IN_FLIGHT_BATCHES = 1
-        const val BATCH_INTERVAL_MILLIS = 350L
+        const val BATCH_INTERVAL_MILLIS = 1000L
         const val BATCH_URL = "https://www.googleapis.com/batch/gmail/v1"
-        const val MAX_RETRY_ATTEMPTS = 3
-        const val INITIAL_BACKOFF_MILLIS = 1000L
-        const val MAX_BACKOFF_MILLIS = 30000L
+        const val MAX_RETRY_ATTEMPTS = 5
+        const val INITIAL_BACKOFF_MILLIS = 2000L
+        const val MAX_BACKOFF_MILLIS = 120000L
         const val MAX_ENCODED_BODY_CHARS = 700000
         const val MAX_SEMANTIC_BODY_PARTS = 12
         const val MAX_SEMANTIC_PART_CHARS = 120000
@@ -553,4 +579,6 @@ internal class GmailMetadataRequestException(
     val stage: String,
     val httpStatus: Int?,
     val safeReason: String? = null,
-) : Exception("Gmail metadata request failed.")
+) : Exception("Gmail metadata request failed.") {
+    var partialResults: List<JSONObject> = emptyList()
+}
