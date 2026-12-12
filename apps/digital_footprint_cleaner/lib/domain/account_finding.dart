@@ -11,18 +11,27 @@ enum EvidenceType {
   manual,
 }
 
+enum MessageSemanticCategory {
+  accountLifecycle,
+  accountSecurity,
+  transactional,
+  marketing,
+}
+
 class AccountEvidence {
   const AccountEvidence({
     required this.type,
     required this.description,
     this.observedAt,
     this.observedValue,
+    this.semanticCategory,
   });
 
   final EvidenceType type;
   final String description;
   final DateTime? observedAt;
   final String? observedValue;
+  final MessageSemanticCategory? semanticCategory;
 }
 
 class AccountFinding {
