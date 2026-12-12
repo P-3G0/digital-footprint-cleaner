@@ -107,7 +107,7 @@ internal class GmailSenderMetadataReader(
                     error.httpStatus != null -> "gmail_http_" + error.httpStatus
                     else -> "gmail_network_error"
                 }
-                break
+                error.partialResults
             }
             for (metadata in metadataBatch) {
                 scanned++
@@ -149,6 +149,7 @@ internal class GmailSenderMetadataReader(
                 }
                 onProgress(scanned, estimatedTotal, (aggregates.keys + linkAggregates.keys).size)
             }
+            if (interrupted) break
 
             pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
             hasMore = pageToken != null
@@ -277,6 +278,7 @@ internal class GmailSenderMetadataReader(
                         }
                     }
                 } catch (error: GmailMetadataRequestException) {
+                    error.partialResults = results.toList()
                     throw error
                 } catch (_: IOException) {
                     if (attempt < MAX_RETRY_ATTEMPTS) {
@@ -575,4 +577,6 @@ internal class GmailMetadataRequestException(
     val stage: String,
     val httpStatus: Int?,
     val safeReason: String? = null,
-) : Exception("Gmail metadata request failed.")
+) : Exception("Gmail metadata request failed.") {
+    var partialResults: List<JSONObject> = emptyList()
+}
