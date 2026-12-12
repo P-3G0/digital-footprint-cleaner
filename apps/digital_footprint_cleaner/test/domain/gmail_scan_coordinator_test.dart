@@ -304,4 +304,81 @@ void main() {
     expect(completedResult.truncated, isTrue);
     expect(completedResult.matchedFindings, isEmpty);
   });
+  test('promotes an explicit account lifecycle message above a plain link signal', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(
+        scannedMessageCount: 1,
+        senderDomains: [],
+        linkDomains: [
+          GmailLinkDomainAggregate(
+            domain: 'example.test',
+            messageCount: 1,
+          ),
+        ],
+        semanticSignals: [
+          GmailSemanticSignalAggregate(
+            domain: 'example.test',
+            category: MessageSemanticCategory.accountLifecycle,
+            messageCount: 1,
+          ),
+        ],
+      ),
+    );
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: repository,
+    );
+
+    final result = (await coordinator.scan(
+      verifiedEmail: 'owner@example.test',
+    ))!;
+
+    expect(result.matchedFindings, hasLength(1));
+    expect(result.matchedFindings.single.primaryDomain, 'example.test');
+    expect(result.matchedFindings.single.confidence, closeTo(0.5875, 0.000001));
+    expect(
+      result.matchedFindings.single.evidence.any(
+        (item) => item.semanticCategory == MessageSemanticCategory.accountLifecycle,
+      ),
+      isTrue,
+    );
+  });
+
+  test('does not create an unknown service from a newsletter-only link domain', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(
+        scannedMessageCount: 1,
+        senderDomains: [],
+        linkDomains: [
+          GmailLinkDomainAggregate(
+            domain: 'newsletter-link.invalid',
+            messageCount: 1,
+          ),
+        ],
+        semanticSignals: [
+          GmailSemanticSignalAggregate(
+            domain: 'newsletter-link.invalid',
+            category: MessageSemanticCategory.marketing,
+            messageCount: 1,
+          ),
+        ],
+      ),
+    );
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: repository,
+    );
+
+    final result = (await coordinator.scan(
+      verifiedEmail: 'owner@example.test',
+    ))!;
+
+    expect(result.matchedFindings, isEmpty);
+    expect(await repository.getAll(), isEmpty);
+  });
+
 }
