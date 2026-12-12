@@ -20,7 +20,6 @@ void main() {
               'senderDomains': <Object>[],
               'linkDomains': <Object>[],
               'semanticSignals': <Object>[],
-        'semanticSignals': <Object>[],
             });
 
     final provider = AndroidGmailAuthorizationProvider(channel: channel);
@@ -120,7 +119,6 @@ void main() {
         'senderDomains': <Object>[],
               'linkDomains': <Object>[],
               'semanticSignals': <Object>[],
-        'semanticSignals': <Object>[],
       };
     });
 
@@ -149,7 +147,6 @@ void main() {
               ],
               'linkDomains': <Object>[],
               'semanticSignals': <Object>[],
-        'semanticSignals': <Object>[],
             });
 
     final provider = AndroidGmailAuthorizationProvider(channel: channel);
