@@ -75,10 +75,10 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
     }
     final merged = <String, AccountEvidence>{
       for (final item in stored.evidence)
-        '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}': item,
+        '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}': item,
     };
     for (final item in evidence) {
-      final key = '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}';
+      final key = '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}';
       merged.putIfAbsent(key, () => item);
     }
     _findings[index] = stored.copyWith(
@@ -177,6 +177,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
               description: evidence.description,
               observedAt: evidence.observedAt,
               observedValue: evidence.observedValue,
+              semanticCategory: evidence.semanticCategory,
             ),
           );
     }
@@ -225,6 +226,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
                 description: evidence.description,
                 observedAt: Value(evidence.observedAt),
                 observedValue: Value(evidence.observedValue),
+                semanticCategory: Value(evidence.semanticCategory),
               ),
             );
       }
@@ -256,11 +258,11 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
             ..where((row) => row.findingId.equals(id)))
           .get();
       final knownEvidence = existingRows
-          .map((row) => '${row.type.name}|${(row.observedValue ?? '').toLowerCase()}')
+          .map((row) => '${row.type.name}|${(row.observedValue ?? '').toLowerCase()}|${row.semanticCategory?.name ?? ''}')
           .toSet();
 
       for (final item in evidence) {
-        final key = '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}';
+        final key = '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}';
         if (!knownEvidence.add(key)) continue;
         await _database.into(_database.accountEvidenceEntries).insert(
           AccountEvidenceEntriesCompanion.insert(
