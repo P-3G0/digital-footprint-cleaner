@@ -112,9 +112,12 @@ jobs:
             echo "=== Flutter devices ==="
             flutter devices
             log_file="$RUNNER_TEMP/android-persistence-test.log"
-            set -o pipefail
-            timeout --signal=TERM --kill-after=30s 8m flutter test integration_test/app_persistence_test.dart -d emulator-5554 --reporter expanded 2>&1 | tee "$log_file"
-            test_status=${PIPESTATUS[0]}
+            if timeout --signal=TERM --kill-after=30s 8m flutter test integration_test/app_persistence_test.dart -d emulator-5554 --reporter expanded > "$log_file" 2>&1; then
+              test_status=0
+            else
+              test_status=$?
+            fi
+            cat "$log_file"
             if [ "$test_status" -ne 0 ]; then
               echo "=== Android persistence test diagnostics (last 160 lines) ==="
               tail -n 160 "$log_file" || true
