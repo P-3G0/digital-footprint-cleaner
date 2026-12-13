@@ -68,6 +68,8 @@ class GmailSenderScanBatch {
     this.linkDomains = const [],
     this.semanticSignals = const [],
     this.truncated = false,
+    this.interrupted = false,
+    this.failureCode,
   });
 
   final int scannedMessageCount;
@@ -75,6 +77,8 @@ class GmailSenderScanBatch {
   final List<GmailLinkDomainAggregate> linkDomains;
   final List<GmailSemanticSignalAggregate> semanticSignals;
   final bool truncated;
+  final bool interrupted;
+  final String? failureCode;
 }
 
 /// Platform boundary. Implementations must request Gmail read-only access
@@ -94,6 +98,8 @@ class GmailScanResult {
     required this.matchedFindings,
     required this.newFindingsCount,
     required this.truncated,
+    this.interrupted = false,
+    this.failureCode,
   });
 
   final int scannedMessageCount;
@@ -103,6 +109,8 @@ class GmailScanResult {
   final List<AccountFinding> matchedFindings;
   final int newFindingsCount;
   final bool truncated;
+  final bool interrupted;
+  final String? failureCode;
 
   int get recognizedServiceCount => matchedFindings
       .where((finding) =>
@@ -357,6 +365,8 @@ class GmailScanCoordinator {
       matchedFindings: List<AccountFinding>.unmodifiable(resultFindings),
       newFindingsCount: inserted,
       truncated: batch.truncated,
+      interrupted: batch.interrupted,
+      failureCode: batch.failureCode,
     );
   }
 

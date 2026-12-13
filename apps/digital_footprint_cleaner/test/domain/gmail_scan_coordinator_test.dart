@@ -227,6 +227,39 @@ void main() {
     expect(third.matchedFindings.single.evidence, hasLength(2));
   });
 
+  test('persists partial findings and reports an interrupted scan', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(
+        scannedMessageCount: 2,
+        senderDomains: [
+          GmailSenderDomainAggregate(
+            domain: 'example.test',
+            messageCount: 2,
+          ),
+        ],
+        interrupted: true,
+        failureCode: 'rate_limit_exceeded',
+      ),
+    );
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: repository,
+    );
+
+    final result = (await coordinator.scan(
+      verifiedEmail: 'owner@example.test',
+    ))!;
+
+    expect(result.interrupted, isTrue);
+    expect(result.failureCode, 'rate_limit_exceeded');
+    expect(result.scannedMessageCount, 2);
+    expect(result.matchedFindings, hasLength(1));
+    expect(await repository.getAll(), hasLength(1));
+    expect((await repository.getAll()).single.primaryDomain, 'example.test');
+  });
+
   test('consent cancellation does not persist findings', () async {
     final scanner = FakeGmailSenderMetadataScanner(null);
     final repository = InMemoryAccountFindingRepository([]);

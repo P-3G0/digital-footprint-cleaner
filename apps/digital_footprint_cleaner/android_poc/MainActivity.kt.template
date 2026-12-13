@@ -615,6 +615,8 @@ class MainActivity : FlutterActivity() {
                                             "authorizedEmail" to authorizedEmail,
                                             "scannedMessageCount" to batch.scannedMessageCount,
                                             "truncated" to batch.truncated,
+                                            "interrupted" to batch.interrupted,
+                                            "failureCode" to batch.failureCode,
                                             "senderDomains" to batch.senderDomains.map { item ->
                                                 mapOf(
                                                     "domain" to item.domain,
