@@ -356,8 +356,14 @@ internal class GmailSenderMetadataReader(
     private fun collectTextPartsBounded(
         part: JSONObject,
         output: MutableList<Pair<String, String>>,
+        depth: Int = 0,
     ) {
-        if (output.size >= MAX_SEMANTIC_BODY_PARTS) return
+        // Gmail MIME trees are normally shallow, but malformed or unusually
+        // nested payloads must not cause unbounded recursion.
+        if (output.size >= MAX_SEMANTIC_BODY_PARTS ||
+            depth >= MAX_MIME_NESTING_DEPTH
+        ) return
+
         val mime = part.optString("mimeType").lowercase(Locale.ROOT)
         if (mime == "text/plain" || mime == "text/html") {
             val data = part.optJSONObject("body")?.optString("data").orEmpty()
@@ -369,7 +375,7 @@ internal class GmailSenderMetadataReader(
         for (i in 0 until children.length()) {
             if (output.size >= MAX_SEMANTIC_BODY_PARTS) break
             val child = children.optJSONObject(i) ?: continue
-            collectTextPartsBounded(child, output)
+            collectTextPartsBounded(child, output, depth + 1)
         }
     }
 
@@ -377,11 +383,21 @@ internal class GmailSenderMetadataReader(
         val found = linkedSetOf<String>()
         val payload = message.optJSONObject("payload") ?: return found
         val parts = mutableListOf<Pair<String, String>>()
-        collectTextParts(payload, parts)
+        collectTextPartsBounded(payload, parts)
+        var remainingChars = MAX_LINK_SCAN_CHARS
         for ((mime, encoded) in parts) {
+            if (remainingChars <= 0) break
             if (encoded.isBlank() || encoded.length > MAX_ENCODED_BODY_CHARS) continue
-            val body = try { String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8) }
-                catch (_: IllegalArgumentException) { continue }
+            val decoded = try {
+                String(
+                    Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
+                    Charsets.UTF_8,
+                )
+            } catch (_: IllegalArgumentException) {
+                continue
+            }
+            val body = decoded.take(remainingChars)
+            remainingChars -= body.length
             val normalizedBody = body.replace("&amp;", "&")
             val candidates = if (mime == "text/html") {
                 HTML_HREF_REGEX.findAll(normalizedBody).map { it.groupValues[1] }
@@ -402,19 +418,6 @@ internal class GmailSenderMetadataReader(
             }
         }
         return found
-    }
-
-    private fun collectTextParts(part: JSONObject, output: MutableList<Pair<String, String>>) {
-        val mime = part.optString("mimeType").lowercase(Locale.ROOT)
-        if (mime == "text/plain" || mime == "text/html") {
-            val data = part.optJSONObject("body")?.optString("data").orEmpty()
-            if (data.isNotBlank()) output.add(mime to data)
-        }
-        val children = part.optJSONArray("parts") ?: return
-        for (i in 0 until children.length()) {
-            val child = children.optJSONObject(i) ?: continue
-            collectTextParts(child, output)
-        }
     }
 
     private fun isTrackingDomain(domain: String): Boolean =
@@ -525,6 +528,8 @@ internal class GmailSenderMetadataReader(
         const val MAX_ENCODED_BODY_CHARS = 700000
         const val MAX_SEMANTIC_BODY_PARTS = 12
         const val MAX_SEMANTIC_PART_CHARS = 120000
+        const val MAX_LINK_SCAN_CHARS = 120000
+        const val MAX_MIME_NESTING_DEPTH = 20
         val URL_REGEX = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
         val HTML_HREF_REGEX = Regex("""(?is)href\s*=\s*["'](https?://[^"']+)["']""")
         val REDIRECT_QUERY_KEYS = setOf("url", "u", "target", "redirect", "dest", "destination", "continue", "link")
