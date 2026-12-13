@@ -1,6 +1,9 @@
 package __PACKAGE__
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GmailMessageSemanticAnalyzerTest {
@@ -121,5 +124,45 @@ class GmailMessageSemanticAnalyzerTest {
             ),
         )
     }
+
+    @Test
+    fun mimeCollectorCapsTextPartsAndSkipsAttachments() {
+        val parts = JSONArray()
+        repeat(20) { index ->
+            parts.put(
+                JSONObject()
+                    .put("mimeType", "text/plain")
+                    .put("body", JSONObject().put("data", "part-$index")),
+            )
+        }
+        parts.put(
+            JSONObject()
+                .put("mimeType", "application/pdf")
+                .put("body", JSONObject().put("data", "attachment")),
+        )
+        val payload = JSONObject()
+            .put("mimeType", "multipart/mixed")
+            .put("parts", parts)
+
+        val collected = GmailMimeTextPartCollector.collect(payload)
+
+        assertEquals(12, collected.size)
+        assertTrue(collected.all { it.first == "text/plain" })
+    }
+
+    @Test
+    fun mimeCollectorStopsAtMaximumNestingDepth() {
+        var nested = JSONObject()
+            .put("mimeType", "text/plain")
+            .put("body", JSONObject().put("data", "verify your account"))
+        repeat(30) {
+            nested = JSONObject()
+                .put("mimeType", "multipart/mixed")
+                .put("parts", JSONArray().put(nested))
+        }
+
+        assertTrue(GmailMimeTextPartCollector.collect(nested).isEmpty())
+    }
+
 
 }
