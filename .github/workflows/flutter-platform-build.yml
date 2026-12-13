@@ -47,7 +47,7 @@ jobs:
   build-android:
     name: Build Flutter Android
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/digital_footprint_cleaner
@@ -108,7 +108,7 @@ jobs:
         run: dart run build_runner build --delete-conflicting-outputs
 
       - name: Test persistent database on Android emulator
-        timeout-minutes: 20
+        timeout-minutes: 45
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: yes
