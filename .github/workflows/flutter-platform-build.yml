@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - "apps/digital_footprint_cleaner/**"
+      - ".github/workflows/flutter-platform-build.yml"
   workflow_dispatch:
 
 permissions:
