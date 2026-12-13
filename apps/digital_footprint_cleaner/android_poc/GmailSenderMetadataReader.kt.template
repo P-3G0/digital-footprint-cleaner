@@ -337,8 +337,7 @@ internal class GmailSenderMetadataReader(
             }
         }
 
-        val encodedParts = mutableListOf<Pair<String, String>>()
-        collectTextPartsBounded(payload, encodedParts)
+        val encodedParts = GmailMimeTextPartCollector.collect(payload)
         val decodedParts = encodedParts.mapNotNull { (_, encoded) ->
             if (encoded.isBlank() || encoded.length > MAX_ENCODED_BODY_CHARS) return@mapNotNull null
             try {
@@ -353,37 +352,11 @@ internal class GmailSenderMetadataReader(
         return GmailMessageSemanticAnalyzer.analyze(subject, decodedParts)
     }
 
-    private fun collectTextPartsBounded(
-        part: JSONObject,
-        output: MutableList<Pair<String, String>>,
-        depth: Int = 0,
-    ) {
-        // Gmail MIME trees are normally shallow, but malformed or unusually
-        // nested payloads must not cause unbounded recursion.
-        if (output.size >= MAX_SEMANTIC_BODY_PARTS ||
-            depth >= MAX_MIME_NESTING_DEPTH
-        ) return
-
-        val mime = part.optString("mimeType").lowercase(Locale.ROOT)
-        if (mime == "text/plain" || mime == "text/html") {
-            val data = part.optJSONObject("body")?.optString("data").orEmpty()
-            if (data.isNotBlank() && data.length <= MAX_ENCODED_BODY_CHARS) {
-                output.add(mime to data)
-            }
-        }
-        val children = part.optJSONArray("parts") ?: return
-        for (i in 0 until children.length()) {
-            if (output.size >= MAX_SEMANTIC_BODY_PARTS) break
-            val child = children.optJSONObject(i) ?: continue
-            collectTextPartsBounded(child, output, depth + 1)
-        }
-    }
-
     private fun extractLinkDomains(message: JSONObject): Set<String> {
         val found = linkedSetOf<String>()
         val payload = message.optJSONObject("payload") ?: return found
         val parts = mutableListOf<Pair<String, String>>()
-        collectTextPartsBounded(payload, parts)
+        parts.addAll(GmailMimeTextPartCollector.collect(payload))
         var remainingChars = MAX_LINK_SCAN_CHARS
         for ((mime, encoded) in parts) {
             if (remainingChars <= 0) break
@@ -551,6 +524,43 @@ internal class GmailSenderMetadataReader(
             "accessNotConfigured",
             "backendError",
         )
+    }
+}
+
+/**
+ * Bounded MIME text-part traversal shared by semantic and link analysis.
+ * Only plain-text and HTML parts are returned; attachments are ignored.
+ */
+internal object GmailMimeTextPartCollector {
+    private const val MAX_PARTS = 12
+    private const val MAX_ENCODED_PART_CHARS = 700000
+    private const val MAX_NESTING_DEPTH = 20
+
+    fun collect(payload: JSONObject): List<Pair<String, String>> {
+        val output = mutableListOf<Pair<String, String>>()
+        visit(payload, output, 0)
+        return output
+    }
+
+    private fun visit(
+        part: JSONObject,
+        output: MutableList<Pair<String, String>>,
+        depth: Int,
+    ) {
+        if (output.size >= MAX_PARTS || depth >= MAX_NESTING_DEPTH) return
+        val mime = part.optString("mimeType").lowercase(Locale.ROOT)
+        if (mime == "text/plain" || mime == "text/html") {
+            val data = part.optJSONObject("body")?.optString("data").orEmpty()
+            if (data.isNotBlank() && data.length <= MAX_ENCODED_PART_CHARS) {
+                output.add(mime to data)
+            }
+        }
+        val children = part.optJSONArray("parts") ?: return
+        for (index in 0 until children.length()) {
+            if (output.size >= MAX_PARTS) break
+            val child = children.optJSONObject(index) ?: continue
+            visit(child, output, depth + 1)
+        }
     }
 }
 
