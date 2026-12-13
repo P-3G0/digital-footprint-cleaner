@@ -502,7 +502,6 @@ internal class GmailSenderMetadataReader(
         const val MAX_SEMANTIC_BODY_PARTS = 12
         const val MAX_SEMANTIC_PART_CHARS = 120000
         const val MAX_LINK_SCAN_CHARS = 120000
-        const val MAX_MIME_NESTING_DEPTH = 20
         val URL_REGEX = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
         val HTML_HREF_REGEX = Regex("""(?is)href\s*=\s*["'](https?://[^"']+)["']""")
         val REDIRECT_QUERY_KEYS = setOf("url", "u", "target", "redirect", "dest", "destination", "continue", "link")
