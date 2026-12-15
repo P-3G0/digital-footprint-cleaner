@@ -10,10 +10,13 @@ void main() {
   testWidgets(
     'persists findings across Android database reopen',
     (WidgetTester tester) async {
+      print('DFC_PERSISTENCE: opening first database');
       final firstDatabase = AppDatabase.defaults();
+      print('DFC_PERSISTENCE: first database constructed');
       final firstRepository = DriftAccountFindingRepository(firstDatabase);
 
       try {
+        print('DFC_PERSISTENCE: starting write transaction');
         await firstRepository.add(
           AccountFinding(
             serviceName: 'Android persistence check',
@@ -29,14 +32,21 @@ void main() {
             ],
           ),
         );
+        print('DFC_PERSISTENCE: write transaction completed');
       } finally {
+        print('DFC_PERSISTENCE: closing first database');
         await firstDatabase.close();
+        print('DFC_PERSISTENCE: first database closed');
       }
 
+      print('DFC_PERSISTENCE: reopening database');
       final reopenedDatabase = AppDatabase.defaults();
+      print('DFC_PERSISTENCE: reopened database constructed');
       try {
+        print('DFC_PERSISTENCE: reading persisted findings');
         final findings =
             await DriftAccountFindingRepository(reopenedDatabase).getAll();
+        print('DFC_PERSISTENCE: persisted findings read');
         final persisted = findings.where(
           (finding) =>
               finding.primaryDomain == 'android-persistence-check.example',
@@ -51,7 +61,9 @@ void main() {
           'android-persistence-check.example',
         );
       } finally {
+        print('DFC_PERSISTENCE: closing reopened database');
         await reopenedDatabase.close();
+        print('DFC_PERSISTENCE: reopened database closed');
       }
     },
     timeout: const Timeout(Duration(minutes: 5)),
