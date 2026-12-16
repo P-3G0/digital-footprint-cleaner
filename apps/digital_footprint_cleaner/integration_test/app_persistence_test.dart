@@ -16,6 +16,10 @@ void main() {
       final firstRepository = DriftAccountFindingRepository(firstDatabase);
 
       try {
+        print('DFC_PERSISTENCE: probing database with SELECT 1');
+        final probeRows = await firstDatabase.customSelect('SELECT 1 AS probe').get();
+        expect(probeRows.single.read<int>('probe'), 1);
+        print('DFC_PERSISTENCE: SELECT 1 completed');
         print('DFC_PERSISTENCE: starting write transaction');
         await firstRepository.add(
           AccountFinding(

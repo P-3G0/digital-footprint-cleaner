@@ -169,30 +169,15 @@ class _AppIntroPageState extends State<AppIntroPage> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: _DfcPalette.cardBlue,
-                        borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: _DfcPalette.magenta),
-                        boxShadow: [
-                          BoxShadow(
-                            color: colors.primary.withValues(alpha: 0.12),
-                            blurRadius: 36,
-                            spreadRadius: 2,
-                          ),
-                        ],
-                      ),
-                      child: Image.memory(
-                        base64Decode(presentationLogoBase64.replaceAll(RegExp(r'\s'), '')),
-                        width: 190,
-                        height: 190,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Icon(
-                          Icons.shield_moon_outlined,
-                          size: 120,
-                          color: colors.primary,
-                        ),
+                    Image.memory(
+                      base64Decode(presentationLogoBase64.replaceAll(RegExp(r'\s'), '')),
+                      width: 310,
+                      height: 205,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => Icon(
+                        Icons.shield_moon_outlined,
+                        size: 120,
+                        color: colors.primary,
                       ),
                     ),
                     const SizedBox(height: 34),
