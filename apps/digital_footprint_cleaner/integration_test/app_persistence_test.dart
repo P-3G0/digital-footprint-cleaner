@@ -1,8 +1,17 @@
+import 'dart:async';
+
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
 import 'package:digital_footprint_cleaner/domain/account_finding.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+
+Future<T> _boundedStage<T>(String stage, Future<T> operation) {
+  return operation.timeout(
+    const Duration(seconds: 45),
+    onTimeout: () => throw TimeoutException('DFC_STAGE_TIMEOUT: $stage'),
+  );
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -10,47 +19,50 @@ void main() {
   testWidgets(
     'persists findings across Android database reopen',
     (WidgetTester tester) async {
-      print('DFC_PERSISTENCE: opening first database');
+      print('DFC_PERSISTENCE: constructing first database');
       final firstDatabase = AppDatabase.defaults();
-      print('DFC_PERSISTENCE: first database constructed');
       final firstRepository = DriftAccountFindingRepository(firstDatabase);
 
       try {
         print('DFC_PERSISTENCE: probing database with SELECT 1');
-        final probeRows = await firstDatabase.customSelect('SELECT 1 AS probe').get();
+        final probeRows = await _boundedStage(
+          'first database SELECT 1',
+          firstDatabase.customSelect('SELECT 1 AS probe').get(),
+        );
         expect(probeRows.single.read<int>('probe'), 1);
-        print('DFC_PERSISTENCE: SELECT 1 completed');
-        print('DFC_PERSISTENCE: starting write transaction');
-        await firstRepository.add(
-          AccountFinding(
-            serviceName: 'Android persistence check',
-            primaryDomain: 'android-persistence-check.example',
-            category: 'Integration test',
-            confidence: 0.95,
-            evidence: const [
-              AccountEvidence(
-                type: EvidenceType.manual,
-                description: 'Record written on Android device storage',
-                observedValue: 'android-persistence-check.example',
-              ),
-            ],
+
+        print('DFC_PERSISTENCE: starting repository add');
+        await _boundedStage(
+          'repository add transaction',
+          firstRepository.add(
+            AccountFinding(
+              serviceName: 'Android persistence check',
+              primaryDomain: 'android-persistence-check.example',
+              category: 'Integration test',
+              confidence: 0.95,
+              evidence: const [
+                AccountEvidence(
+                  type: EvidenceType.manual,
+                  description: 'Record written on Android device storage',
+                  observedValue: 'android-persistence-check.example',
+                ),
+              ],
+            ),
           ),
         );
-        print('DFC_PERSISTENCE: write transaction completed');
+        print('DFC_PERSISTENCE: repository add completed');
       } finally {
         print('DFC_PERSISTENCE: closing first database');
-        await firstDatabase.close();
-        print('DFC_PERSISTENCE: first database closed');
+        await _boundedStage('first database close', firstDatabase.close());
       }
 
       print('DFC_PERSISTENCE: reopening database');
       final reopenedDatabase = AppDatabase.defaults();
-      print('DFC_PERSISTENCE: reopened database constructed');
       try {
-        print('DFC_PERSISTENCE: reading persisted findings');
-        final findings =
-            await DriftAccountFindingRepository(reopenedDatabase).getAll();
-        print('DFC_PERSISTENCE: persisted findings read');
+        final findings = await _boundedStage(
+          'read findings after reopen',
+          DriftAccountFindingRepository(reopenedDatabase).getAll(),
+        );
         final persisted = findings.where(
           (finding) =>
               finding.primaryDomain == 'android-persistence-check.example',
@@ -65,9 +77,7 @@ void main() {
           'android-persistence-check.example',
         );
       } finally {
-        print('DFC_PERSISTENCE: closing reopened database');
-        await reopenedDatabase.close();
-        print('DFC_PERSISTENCE: reopened database closed');
+        await _boundedStage('reopened database close', reopenedDatabase.close());
       }
     },
     timeout: const Timeout(Duration(minutes: 5)),
