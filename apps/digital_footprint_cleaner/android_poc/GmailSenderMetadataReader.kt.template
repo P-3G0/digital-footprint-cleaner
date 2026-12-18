@@ -152,12 +152,12 @@ internal class GmailSenderMetadataReader(
         )
     }
 
-    private fun getMetadataBatch(ids: List<String>, accessToken: String): List<JSONObject> {
-        val results = mutableListOf<JSONObject>()
+    private fun getMetadataBatch(ids: List<String>, accessToken: String): Sequence<JSONObject> = sequence {
+        // Yield successful batches immediately; do not retain a whole page of raw email.
         // Deliberately serialize small batches (one HTTP request in flight).
         // Gmail counts each inner request against quota and can throttle bursts.
         val batches = ids.chunked(BATCH_SIZE)
-        batches.forEachIndexed { batchIndex, chunk ->
+        for ((batchIndex, chunk) in batches.withIndex()) {
             var attempt = 0
             while (true) {
                 var retryDelayMillis: Long? = null
@@ -249,11 +249,8 @@ internal class GmailSenderMetadataReader(
                                 throw GmailMetadataRequestException("message_metadata", null)
                             }
                         }
-                        if (retryDelayMillis == null) {
-                            chunk.indices.forEach { index ->
-                                results += parsed[index]
-                                    ?: throw GmailMetadataRequestException("message_metadata", null)
-                            }
+                        if (retryDelayMillis == null && chunk.indices.any { it !in parsed }) {
+                            throw GmailMetadataRequestException("message_metadata", null)
                         }
                     }
                 } catch (error: GmailMetadataRequestException) {
@@ -268,7 +265,11 @@ internal class GmailSenderMetadataReader(
                     connection.disconnect()
                 }
 
-                if (retryDelayMillis == null) break
+                if (retryDelayMillis == null) {
+                    // The connection is already closed before yielding a message.
+                    for (index in chunk.indices) yield(parsed.getValue(index))
+                    break
+                }
                 // Runs on the dedicated Gmail worker thread, never the UI thread.
                 try {
                     Thread.sleep(retryDelayMillis)
@@ -290,7 +291,6 @@ internal class GmailSenderMetadataReader(
                 }
             }
         }
-        return results
     }
 
     private fun isRetryable(status: Int, reason: String?): Boolean =
@@ -451,12 +451,7 @@ internal class GmailSenderMetadataReader(
                     (status == HttpURLConnection.HTTP_FORBIDDEN &&
                         rawReason != null && rawReason in RETRYABLE_ERROR_REASONS)
                 if (retryable && attempt < MAX_RETRY_ATTEMPTS) {
-                    val retryAfter = connection.getHeaderField("Retry-After")
-                        ?.trim()
-                        ?.toLongOrNull()
-                        ?.coerceAtLeast(0L)
-                    retryDelayMillis = retryAfter?.times(1000L)
-                        ?: (INITIAL_BACKOFF_MILLIS * (1L shl attempt))
+                    retryDelayMillis = retryDelay(connection.getHeaderField("Retry-After"), attempt)
                 } else {
                     throw GmailMetadataRequestException(stage, status, safeReason)
                 }

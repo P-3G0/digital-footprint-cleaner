@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
 import 'package:digital_footprint_cleaner/domain/account_finding.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -19,6 +20,8 @@ void main() {
   testWidgets(
     'persists findings across Android database reopen',
     (WidgetTester tester) async {
+      // Render an initial frame so the live integration binding is initialized.
+      await tester.pumpWidget(const SizedBox.shrink());
       print('DFC_PERSISTENCE: constructing first database');
       final firstDatabase = AppDatabase.defaults();
       final firstRepository = DriftAccountFindingRepository(firstDatabase);
