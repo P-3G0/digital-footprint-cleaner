@@ -94,9 +94,11 @@ class GmailScanResult {
     required this.matchedFindings,
     required this.newFindingsCount,
     required this.truncated,
+    this.messageLimit = 500,
   });
 
   final int scannedMessageCount;
+  final int messageLimit;
 
   /// Includes catalog matches and explicitly labelled unclassified domains.
   /// A sender-domain observation alone is never proof of account ownership.
@@ -158,8 +160,12 @@ class GmailScanCoordinator {
 
   Future<GmailScanResult?> scan({
     required String verifiedEmail,
+    int maxMessages = maxMessagesPerScan,
     GmailScanProgressCallback? onProgress,
   }) async {
+    if (maxMessages < 1 || maxMessages > maxMessagesPerScan) {
+      throw ArgumentError.value(maxMessages, 'maxMessages', 'Must be between 1 and 500.');
+    }
     final email = verifiedEmail.trim();
     if (!_isValidEmailShape(email)) {
       throw ArgumentError.value(
@@ -171,7 +177,7 @@ class GmailScanCoordinator {
 
     final batch = await _scanner.scanSenderDomains(
       expectedEmail: email,
-      maxMessages: maxMessagesPerScan,
+      maxMessages: maxMessages,
       lookbackDays: lookbackDays,
       onProgress: onProgress,
     );
@@ -179,7 +185,7 @@ class GmailScanCoordinator {
     if (batch == null) return null;
 
     if (batch.scannedMessageCount < 0 ||
-        batch.scannedMessageCount > maxMessagesPerScan) {
+        batch.scannedMessageCount > maxMessages) {
       throw StateError('The Gmail scanner returned an invalid message count.');
     }
 
@@ -357,6 +363,7 @@ class GmailScanCoordinator {
       matchedFindings: List<AccountFinding>.unmodifiable(resultFindings),
       newFindingsCount: inserted,
       truncated: batch.truncated,
+      messageLimit: maxMessages,
     );
   }
 
