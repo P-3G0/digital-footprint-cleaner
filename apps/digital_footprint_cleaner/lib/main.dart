@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -16,6 +17,7 @@ import 'domain/google_mailbox_linker.dart';
 import 'domain/account_classifier.dart';
 import 'domain/initial_service_catalog.dart';
 import 'domain/gmail_scan_coordinator.dart';
+import 'domain/public_discovery.dart';
 import 'data/android_gmail_sender_metadata_scanner.dart';
 
 class _DfcPalette {
@@ -169,30 +171,15 @@ class _AppIntroPageState extends State<AppIntroPage> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: _DfcPalette.cardBlue,
-                        borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: _DfcPalette.magenta),
-                        boxShadow: [
-                          BoxShadow(
-                            color: colors.primary.withValues(alpha: 0.12),
-                            blurRadius: 36,
-                            spreadRadius: 2,
-                          ),
-                        ],
-                      ),
-                      child: Image.memory(
-                        base64Decode(presentationLogoBase64.replaceAll(RegExp(r'\s'), '')),
-                        width: 190,
-                        height: 190,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Icon(
-                          Icons.shield_moon_outlined,
-                          size: 120,
-                          color: colors.primary,
-                        ),
+                    Image.memory(
+                      base64Decode(presentationLogoBase64.replaceAll(RegExp(r'\s'), '')),
+                      width: 310,
+                      height: 205,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => Icon(
+                        Icons.shield_moon_outlined,
+                        size: 120,
+                        color: colors.primary,
                       ),
                     ),
                     const SizedBox(height: 34),
@@ -275,11 +262,21 @@ class _HomeShellState extends State<HomeShell> {
       DashboardPage(
         key: UniqueKey(),
         repository: widget.repository,
-        onOpenAccounts: () => setState(() => _selectedIndex = 1),
-        onOpenScan: () => setState(() => _selectedIndex = 2),
+        onOpenAccounts: () => _selectPage(1),
+        onOpenScan: () => _selectPage(2),
       ),
       AccountsPage(repository: widget.repository),
       ScanPage(
+        onSaveDiscovery: (findings) async {
+          final added = await PublicDiscovery.save(widget.repository, findings);
+          if (mounted) {
+            setState(() {
+              _pages[1] = AccountsPage(key: UniqueKey(), repository: widget.repository);
+              _selectedIndex = 1;
+            });
+          }
+          return added;
+        },
         onVerify: googleIdentityLinker == null
             ? null
             : (email) => googleIdentityLinker!.link(requestedEmail: email),
@@ -294,9 +291,10 @@ class _HomeShellState extends State<HomeShell> {
             : (email) => gmailAuthorization!.revokeAccess(email: email),
         onScanGmail: gmailScanCoordinator == null
             ? null
-            : (email, onProgress) async {
+            : (email, maxMessages, onProgress) async {
                 final result = await gmailScanCoordinator!.scan(
                   verifiedEmail: email,
+                  maxMessages: maxMessages,
                   onProgress: onProgress,
                 );
                 if (result != null && mounted) {
@@ -314,6 +312,24 @@ class _HomeShellState extends State<HomeShell> {
       ),
       const PrivacyPage(),
     ];
+  }
+
+  void _selectPage(int index) {
+    if (index == _selectedIndex) return;
+    setState(() {
+      // Preserve the ScanPage while refreshing local summaries on navigation.
+      if (index == 0) {
+        _pages[0] = DashboardPage(
+          key: UniqueKey(),
+          repository: widget.repository,
+          onOpenAccounts: () => _selectPage(1),
+          onOpenScan: () => _selectPage(2),
+        );
+      } else if (index == 1) {
+        _pages[1] = AccountsPage(key: UniqueKey(), repository: widget.repository);
+      }
+      _selectedIndex = index;
+    });
   }
 
   static const _titles = <String>[
@@ -344,8 +360,7 @@ class _HomeShellState extends State<HomeShell> {
               if (wide)
                 NavigationRail(
                   selectedIndex: _selectedIndex,
-                  onDestinationSelected: (index) =>
-                      setState(() => _selectedIndex = index),
+                  onDestinationSelected: _selectPage,
                   labelType: NavigationRailLabelType.all,
                   destinations: const [
                     NavigationRailDestination(
@@ -367,15 +382,14 @@ class _HomeShellState extends State<HomeShell> {
                   ],
                 ),
               if (wide) const VerticalDivider(width: 1),
-              Expanded(child: _pages[_selectedIndex]),
+              Expanded(child: IndexedStack(index: _selectedIndex, children: _pages)),
             ],
           ),
           bottomNavigationBar: wide
               ? null
               : NavigationBar(
                   selectedIndex: _selectedIndex,
-                  onDestinationSelected: (index) =>
-                      setState(() => _selectedIndex = index),
+                  onDestinationSelected: _selectPage,
                   destinations: const [
                     NavigationDestination(
                       icon: Icon(Icons.dashboard_outlined),
@@ -435,6 +449,7 @@ class _DashboardPageState extends State<DashboardPage> {
         final review = findings.where((f) => f.status == FindingStatus.needsReview).length;
         final confirmed = findings.where((f) => f.status == FindingStatus.confirmed).length;
         final excluded = findings.where((f) => f.status == FindingStatus.dismissed).length;
+        final removed = findings.where((f) => f.status == FindingStatus.deletionConfirmed).length;
         final loading = snapshot.connectionState == ConnectionState.waiting;
         return ListView(
           padding: const EdgeInsets.all(24),
@@ -474,7 +489,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   value: loading ? '…' : '$confirmed',
                   icon: Icons.verified_outlined,
                   iconColor: _DfcPalette.blue,
-                  note: '$excluded esclusi',
+                  note: '$excluded esclusi · $removed dichiarati eliminati',
                 ),
               ],
             ),
@@ -488,7 +503,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     Text('Continua', style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 8),
                     const Text(
-                      'Controlla i servizi individuati oppure avvia una nuova scansione Gmail. '
+                      'Controlla i servizi individuati oppure scegli una fonte: Gmail, cronologia o web. '
                       'La scansione parte solo dopo il tuo consenso esplicito.',
                     ),
                     const SizedBox(height: 16),
@@ -692,8 +707,8 @@ class _AccountsPageState extends State<AccountsPage> {
                   Text('Nuovi elementi aggiunti: ${result.newFindingsCount}'),
                   if (result.truncated) ...[
                     const SizedBox(height: 8),
-                    const Text(
-                      'Limite raggiunto: sono stati analizzati al massimo 500 messaggi. '
+                    Text(
+                      'Limite raggiunto: sono stati analizzati al massimo ${result.messageLimit} messaggi. '
                       'I risultati mostrati si riferiscono a questo campione, non necessariamente a tutta la casella.',
                       style: TextStyle(color: _DfcPalette.cyan),
                     ),
@@ -758,13 +773,19 @@ class _AccountsPageState extends State<AccountsPage> {
               onSelected: (_) =>
                   setState(() => _statusFilter = FindingStatus.dismissed),
             ),
+            ChoiceChip(
+              label: const Text('Eliminati'),
+              selected: _statusFilter == FindingStatus.deletionConfirmed,
+              onSelected: (_) =>
+                  setState(() => _statusFilter = FindingStatus.deletionConfirmed),
+            ),
           ],
         ),
         const SizedBox(height: 12),
         if (_findings.isEmpty)
           const Card(child: Padding(
             padding: EdgeInsets.all(20),
-            child: Text('Nessun risultato ancora. La funzione di scansione Gmail è in fase di sviluppo.'),
+            child: Text('Nessun risultato ancora. Scegli una fonte nella sezione Scansione.'),
           ))
         else if (visibleFindings.isEmpty)
           const Card(child: Padding(
@@ -777,6 +798,7 @@ class _AccountsPageState extends State<AccountsPage> {
             onConfirm: () => _updateStatus(entry.value, FindingStatus.confirmed),
             onDismiss: () => _updateStatus(entry.value, FindingStatus.dismissed),
             onReset: () => _updateStatus(entry.value, FindingStatus.needsReview),
+            onDeletionConfirmed: () => _updateStatus(entry.value, FindingStatus.deletionConfirmed),
           ),
       ],
     );
@@ -789,12 +811,33 @@ class _AccountFindingCard extends StatelessWidget {
     required this.onConfirm,
     required this.onDismiss,
     required this.onReset,
+    required this.onDeletionConfirmed,
   });
 
   final AccountFinding finding;
   final VoidCallback onConfirm;
   final VoidCallback onDismiss;
   final VoidCallback onReset;
+  final VoidCallback onDeletionConfirmed;
+
+  Future<void> _confirmDeletion(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Account eliminato sul sito?'),
+        content: const Text(
+          'Conferma solo se hai completato realmente la rimozione sul servizio '
+          'e, se necessario, hai ricevuto la conferma. Questa azione registra '
+          'la tua dichiarazione locale: non elimina né verifica l’account esterno.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Registra eliminazione')),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) onDeletionConfirmed();
+  }
 
   Future<void> _openPublicSearch(BuildContext context) async {
     final query = '${finding.serviceName} ${finding.primaryDomain} account help privacy';
@@ -840,11 +883,13 @@ class _AccountFindingCard extends StatelessWidget {
       FindingStatus.needsReview => 'Da verificare',
       FindingStatus.confirmed => 'Confermato',
       FindingStatus.dismissed => 'Escluso',
+      FindingStatus.deletionConfirmed => 'Eliminato (dichiarato)',
     };
     final statusColor = switch (finding.status) {
       FindingStatus.needsReview => _DfcPalette.cyan,
       FindingStatus.confirmed => _DfcPalette.cyan,
       FindingStatus.dismissed => _DfcPalette.paleLavender,
+      FindingStatus.deletionConfirmed => _DfcPalette.cyan,
     };
 
     return Card(
@@ -867,29 +912,38 @@ class _AccountFindingCard extends StatelessWidget {
             for (final evidence in finding.evidence)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text('• ${evidence.description}'),
+                child: Text(
+                  '• ${evidence.description}'
+                  '${evidence.observedAt == null ? '' : ' · ${evidence.observedAt!.toLocal().toIso8601String().substring(0, 10)}'}',
+                ),
               ),
             const SizedBox(height: 12),
             Text(
               'Conferma: sposta il servizio in “Confermati”. '
-              'Escludi: lo sposta in “Esclusi” e lo toglie dai servizi da verificare.',
+              'Escludi: l’indizio non ti riguarda; non equivale a eliminare l’account.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: _DfcPalette.paleLavender,
                   ),
             ),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 4, children: [
-              if (finding.status != FindingStatus.confirmed)
+              if (finding.status != FindingStatus.confirmed && finding.status != FindingStatus.deletionConfirmed)
                 OutlinedButton.icon(
                   onPressed: onConfirm,
                   icon: const Icon(Icons.check),
                   label: const Text('Conferma'),
                 ),
-              if (finding.status != FindingStatus.dismissed)
+              if (finding.status != FindingStatus.dismissed && finding.status != FindingStatus.deletionConfirmed)
                 OutlinedButton.icon(
                   onPressed: onDismiss,
                   icon: const Icon(Icons.close),
                   label: const Text('Escludi'),
+                ),
+              if (finding.status == FindingStatus.confirmed)
+                OutlinedButton.icon(
+                  onPressed: () => _confirmDeletion(context),
+                  icon: const Icon(Icons.task_alt),
+                  label: const Text('Ho eliminato l’account'),
                 ),
               if (finding.status != FindingStatus.needsReview)
                 TextButton(onPressed: onReset, child: const Text('Annulla decisione')),
@@ -927,6 +981,7 @@ class ScanPage extends StatefulWidget {
     this.onAuthorizeGmail,
     this.onRevokeGmail,
     this.onScanGmail,
+    this.onSaveDiscovery,
     super.key,
   });
 
@@ -935,7 +990,8 @@ class ScanPage extends StatefulWidget {
   final Future<void> Function()? onDisconnect;
   final Future<GmailAuthorizationGrant?> Function(String email)? onAuthorizeGmail;
   final Future<void> Function(String email)? onRevokeGmail;
-  final Future<GmailScanResult?> Function(String email, GmailScanProgressCallback? onProgress)? onScanGmail;
+  final Future<GmailScanResult?> Function(String email, int maxMessages, GmailScanProgressCallback? onProgress)? onScanGmail;
+  final Future<int> Function(List<AccountFinding> findings)? onSaveDiscovery;
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -950,11 +1006,141 @@ class _ScanPageState extends State<ScanPage> {
   GmailAuthorizationGrant? _gmailGrant;
   GmailScanResult? _scanResult;
   GmailScanProgress? _scanProgress;
+  int _requestedMessageLimit = GmailScanCoordinator.maxMessagesPerScan;
+  static const _discovery = PublicDiscovery(catalog: initialServiceCatalog);
 
   @override
   void dispose() {
     _emailController.dispose();
     super.dispose();
+  }
+
+  Future<void> _importHistory() async {
+    final save = widget.onSaveDiscovery;
+    if (save == null || _isBusy) return;
+    setState(() {
+      _isBusy = true;
+      _isError = false;
+      _message = null;
+    });
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'Cronologia',
+            extensions: ['json', 'txt'],
+            mimeTypes: ['application/json', 'text/plain'],
+          ),
+        ],
+      );
+      if (file == null || !mounted) return;
+      if (await file.length() > PublicDiscovery.maxImportBytes) {
+        throw const FormatException('File troppo grande.');
+      }
+      final findings = _discovery.history(await file.readAsString());
+      if (findings.isEmpty) {
+        if (mounted) setState(() => _message = 'Nessun URL web valido nel file selezionato.');
+        return;
+      }
+      final added = await save(findings);
+      if (mounted) setState(() => _message = 'Cronologia importata: ${findings.length} domini/servizi, $added nuovi.');
+    } on FormatException catch (_) {
+      if (mounted) setState(() {
+        _message = 'Importazione non riuscita: usa un file BrowserHistory.json di Google Takeout o un TXT con un URL per riga (max 5 MB, 10.000 record e 1.000 domini).';
+        _isError = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        _message = 'Importazione interrotta. Verifica gli elementi eventualmente già salvati e riprova.';
+        _isError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _searchVerifiedEmail() async {
+    final identity = _identity;
+    if (identity == null || _isBusy) return;
+    final consent = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cercare la tua email sul web?'),
+        content: const Text(
+          'Se continui, il browser comunicherà a Google il tuo indirizzo email '
+          'verificato, tra virgolette, come query di ricerca pubblica. Il motore '
+          'può registrarla secondo le proprie impostazioni. Non saranno '
+          'trasmessi messaggi, token o cronologia. I risultati non provano '
+          'necessariamente una registrazione.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Apri ricerca Google')),
+        ],
+      ),
+    );
+    if (consent != true || !mounted) return;
+    try {
+      final opened = await launchUrl(
+        PublicDiscovery.exactEmailSearch(identity),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        setState(() { _message = 'Impossibile aprire il browser.'; _isError = true; });
+      }
+    } catch (_) {
+      if (mounted) setState(() { _message = 'Ricerca web non disponibile.'; _isError = true; });
+    }
+  }
+
+  Future<void> _importWebResults() async {
+    final save = widget.onSaveDiscovery;
+    if (save == null || _identity == null || _isBusy) return;
+    var urls = '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Aggiungi risultati web verificati da te'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Incolla solo gli URL delle pagine pubbliche che hai controllato e sulle quali compare la tua email. Un URL per riga. L’app conserva soltanto i domini, senza visitare le pagine.'),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('public-web-results-input'),
+                maxLines: 5,
+                maxLength: 25000,
+                decoration: const InputDecoration(hintText: 'https://esempio.it/pagina'),
+                onChanged: (value) => urls = value,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Salva indizi')),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted) return;
+    setState(() { _isBusy = true; _isError = false; _message = null; });
+    try {
+      final findings = _discovery.webResults(urls);
+      if (findings.isEmpty) {
+        if (mounted) setState(() => _message = 'Nessun URL web valido.');
+        return;
+      }
+      final added = await save(findings);
+      if (mounted) setState(() => _message = 'Risultati web importati: ${findings.length} domini/servizi, $added nuovi.');
+    } catch (_) {
+      if (mounted) setState(() {
+        _message = 'Importazione web interrotta. Verifica gli elementi eventualmente già salvati.';
+        _isError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
   }
 
   Future<void> _verifyIdentity() async {
@@ -975,6 +1161,8 @@ class _ScanPageState extends State<ScanPage> {
       _isError = false;
       _identity = null;
       _gmailGrant = null;
+      _scanResult = null;
+      _scanProgress = null;
     });
 
     try {
@@ -1112,8 +1300,8 @@ class _ScanPageState extends State<ScanPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Avviare la scansione Gmail?'),
-        content: const Text(
-          'La scansione esaminerà al massimo 500 messaggi degli ultimi 365 giorni, in tutta la casella Gmail: posta in arrivo, archivio ed etichette, inclusi Spam e Cestino. '
+        content: Text(
+          'La scansione esaminerà al massimo $_requestedMessageLimit messaggi degli ultimi 365 giorni, in tutta la casella Gmail: posta in arrivo, archivio ed etichette, inclusi Spam e Cestino. '
           'Per ogni messaggio verranno letti mittente, data e parti testuali/HTML necessarie a estrarre i domini dei link. Questa elaborazione avviene sul dispositivo: corpi, oggetti, indirizzi completi e URL non vengono salvati né inviati al backend. '
           'Saranno salvati localmente soltanto i domini aggregati e le relative evidenze. '
           'Google potrebbe chiedere nuovamente il consenso.',
@@ -1136,7 +1324,7 @@ class _ScanPageState extends State<ScanPage> {
       );
     });
     try {
-      final result = await scan(identity.email, (progress) {
+      final result = await scan(identity.email, _requestedMessageLimit, (progress) {
         if (mounted) setState(() => _scanProgress = progress);
       });
       if (!mounted) return;
@@ -1172,12 +1360,17 @@ class _ScanPageState extends State<ScanPage> {
           ? error.code
           : 'scan_error';
       setState(() {
-        _message = 'Scansione non completata (codice: $code). Nessun risultato parziale è stato salvato.';
+        final quota = code.contains('rateLimitExceeded') ||
+            code.contains('userRateLimitExceeded') || code.contains('http_429') ||
+            code.contains('quotaExceeded') || code.contains('dailyLimitExceeded');
+        _message = quota
+            ? 'Google ha ancora limitato le richieste dopo i tentativi automatici (codice: $code). Attendi prima di riprovare. Nessun risultato di questa risposta incompleta è stato salvato.'
+            : 'Scansione non completata (codice: $code). Verifica i risultati già presenti prima di riprovare.';
         _isError = true;
       });
-    } on Exception catch (_) {
+    } catch (_) {
       if (!mounted) return;
-      setState(() { _message = 'Scansione non completata. Nessun risultato parziale è stato salvato.'; _isError = true; });
+      setState(() { _message = 'Scansione non completata. Verifica gli elementi eventualmente già salvati.'; _isError = true; });
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -1222,6 +1415,8 @@ class _ScanPageState extends State<ScanPage> {
       setState(() {
         _identity = null;
         _gmailGrant = null;
+        _scanResult = null;
+        _scanProgress = null;
         _emailController.clear();
         _message = 'Autorizzazione Gmail revocata. Per leggere nuovamente Gmail dovrai concedere di nuovo il permesso.';
         _isError = false;
@@ -1256,6 +1451,8 @@ class _ScanPageState extends State<ScanPage> {
       setState(() {
         _identity = null;
         _gmailGrant = null;
+        _scanResult = null;
+        _scanProgress = null;
         _emailController.clear();
         _message = 'Sessione locale Google scollegata. Il consenso eventualmente concesso a Google non è stato revocato.';
         _isError = false;
@@ -1400,9 +1597,11 @@ class _ScanPageState extends State<ScanPage> {
                     Text(_gmailGrant!.email,
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Google ha confermato il consenso gmail.readonly e la corrispondenza della casella. '
-                      'Il token non viene salvato: nessuna email è stata letta e la scansione non è stata avviata.',
+                    Text(
+                      _scanProgress == null && _scanResult == null
+                          ? 'Google ha confermato il consenso gmail.readonly e la corrispondenza della casella. '
+                              'Il token non viene salvato: nessuna email è stata letta e la scansione non è stata avviata.'
+                          : 'Google ha confermato il consenso gmail.readonly. Il token non viene salvato; la scansione è stata avviata.',
                     ),
                     const SizedBox(height: 10),
                     const SizedBox(height: 12),
@@ -1413,6 +1612,23 @@ class _ScanPageState extends State<ScanPage> {
                         failed: _isError,
                       ),
                     ],
+                    const Text('Dimensione campione Gmail'),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final limit in [25, 100, GmailScanCoordinator.maxMessagesPerScan])
+                          ChoiceChip(
+                            label: Text('$limit email'),
+                            selected: _requestedMessageLimit == limit,
+                            onSelected: _isBusy ? null : (_) => setState(() => _requestedMessageLimit = limit),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const Text('In caso di errore di quota prova prima con 25 email. Ogni scansione riparte dai messaggi più recenti.'),
+                    const SizedBox(height: 12),
                     FilledButton.icon(
                       key: const Key('gmail-sender-scan-button'),
                       onPressed: _isBusy || widget.onScanGmail == null ? null : _scanGmail,
@@ -1460,8 +1676,7 @@ class _ScanPageState extends State<ScanPage> {
                     _gmailGrant == null
                         ? 'Questo conferma soltanto l’identità Google. '
                             'L’accesso Gmail e la scansione richiederanno un’autorizzazione separata.'
-                        : 'Identità Google e consenso Gmail sono stati verificati separatamente. '
-                            'La scansione non è stata avviata.',
+                        : 'Identità Google e consenso Gmail sono stati verificati separatamente.',
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
@@ -1469,6 +1684,67 @@ class _ScanPageState extends State<ScanPage> {
                     onPressed: _isBusy ? null : _disconnect,
                     icon: const Icon(Icons.logout),
                     label: const Text('Disconnetti Google'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (widget.onSaveDiscovery != null) ...[
+          const SizedBox(height: 24),
+          Text('Altre fonti', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 8),
+          const Text('Usa soltanto dati del tuo profilo. Le fonti sono indipendenti; nessuna viene interrogata automaticamente.'),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Cronologia browser', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  const Text('Seleziona BrowserHistory.json da Google Takeout oppure un file TXT con un URL per riga. Elaborazione locale: vengono conservati soltanto domini e provenienza. Una visita non prova un accesso.'),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const Key('history-import-button'),
+                    onPressed: _isBusy ? null : _importHistory,
+                    icon: const Icon(Icons.history),
+                    label: const Text('Importa cronologia'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Ricerca pubblica della tua email', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  const Text('Cerca l’indirizzo esatto su Google. Controlla le pagine trovate e aggiungi gli URL pertinenti all’inventario. Nessuna ricerca automatica o tentativo di accesso.'),
+                  if (_identity == null) const Text('Verifica prima la tua identità Google. La verifica nella versione attuale è disponibile su Android.'),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('verified-email-search-button'),
+                        onPressed: _identity == null || _isBusy ? null : _searchVerifiedEmail,
+                        icon: const Icon(Icons.travel_explore),
+                        label: const Text('Cerca la mia email'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('public-web-results-button'),
+                        onPressed: _identity == null || _isBusy ? null : _importWebResults,
+                        icon: const Icon(Icons.add_link),
+                        label: const Text('Aggiungi risultati web'),
+                      ),
+                    ],
                   ),
                 ],
               ),

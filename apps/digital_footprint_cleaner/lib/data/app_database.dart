@@ -44,7 +44,13 @@ class AppDatabase extends _$AppDatabase {
   /// Web deployments must provide the matching Drift WASM and worker assets
   /// before this constructor is used in the web application.
   AppDatabase.defaults()
-      : super(driftDatabase(name: 'digital_footprint_cleaner'));
+      : super(driftDatabase(
+          name: 'digital_footprint_cleaner',
+          web: DriftWebOptions(
+            sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+            driftWorker: Uri.parse('drift_worker.js'),
+          ),
+        ));
 
   /// Accepts a custom executor for tests and controlled integrations.
   AppDatabase(super.executor);

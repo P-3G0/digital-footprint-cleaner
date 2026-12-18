@@ -207,7 +207,10 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
     if (finding.id != null) {
       throw StateError('Cannot add a finding that already has a persisted identity.');
     }
+    print('DFC_REPOSITORY_ADD: before transaction');
     await _database.transaction(() async {
+      print('DFC_REPOSITORY_ADD: transaction entered');
+      print('DFC_REPOSITORY_ADD: before finding insert');
       final findingId = await _database.into(_database.accountFindings).insert(
             AccountFindingsCompanion.insert(
               serviceName: finding.serviceName,
@@ -217,8 +220,10 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
               status: finding.status,
             ),
           );
+      print('DFC_REPOSITORY_ADD: finding inserted');
 
       for (final evidence in finding.evidence) {
+        print('DFC_REPOSITORY_ADD: before evidence insert');
         await _database.into(_database.accountEvidenceEntries).insert(
               AccountEvidenceEntriesCompanion.insert(
                 findingId: findingId,
@@ -229,8 +234,11 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
                 semanticCategory: Value(evidence.semanticCategory),
               ),
             );
+        print('DFC_REPOSITORY_ADD: evidence inserted');
       }
+      print('DFC_REPOSITORY_ADD: transaction callback complete');
     });
+    print('DFC_REPOSITORY_ADD: transaction committed');
   }
 
   @override

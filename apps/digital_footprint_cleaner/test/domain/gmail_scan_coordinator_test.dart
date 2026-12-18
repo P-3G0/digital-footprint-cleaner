@@ -36,6 +36,30 @@ void main() {
   );
   const classifier = AccountClassifier(catalog: [service]);
 
+  test('supports a smaller diagnostic sample and enforces the requested cap', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(scannedMessageCount: 0, senderDomains: [], truncated: true),
+    );
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: InMemoryAccountFindingRepository([]),
+    );
+    final result = (await coordinator.scan(verifiedEmail: 'owner@example.test', maxMessages: 25))!;
+    expect(scanner.receivedMaxMessages, 25);
+    expect(result.messageLimit, 25);
+    expect(result.truncated, isTrue);
+    await expectLater(
+      coordinator.scan(verifiedEmail: 'owner@example.test', maxMessages: 501),
+      throwsArgumentError,
+    );
+    scanner.batch = const GmailSenderScanBatch(scannedMessageCount: 26, senderDomains: []);
+    await expectLater(
+      coordinator.scan(verifiedEmail: 'owner@example.test', maxMessages: 25),
+      throwsStateError,
+    );
+  });
+
   test('requests bounded metadata and preserves both catalog and unknown domains', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       GmailSenderScanBatch(

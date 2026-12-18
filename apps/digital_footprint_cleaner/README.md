@@ -8,13 +8,13 @@ separate from the existing Python/Windows prototype in `app/`.
 - Flutter Material 3 application shell.
 - Responsive navigation: bottom navigation on narrow screens and navigation rail
   on wider screens.
-- Initial dashboard and placeholder sections for accounts, email scan, and privacy.
+- Dashboard, account inventory, Gmail / browser history / guided public email discovery; privacy settings remain a placeholder.
 - Account findings and user decisions are wired to the local Drift/SQLite repository.
 - The production app starts with an empty local database; sample records are used only by automated UI tests.
 - A secure-storage adapter and Gmail credential-store abstraction are in place.
 - No real email data is loaded.
 - Android Google identity-only OIDC flow has passed manual testing on a physical device using the stable CI release-signing certificate. Sign-in, Google access revocation, and local disconnect were confirmed.
-- Android Gmail read-only authorization and a bounded metadata-only scan are implemented as separate explicit user actions. The scan is capped at 500 messages from the last 365 days and covers Inbox, archived mail, user labels, Spam, and Trash. It reads only the `From` header and message date, aggregates sender domains, and does not return or persist message bodies, subjects, message IDs, or full sender addresses. It never runs at startup or in the background.
+- Android Gmail read-only authorization and a bounded metadata-only scan are implemented as separate explicit user actions. The scan is capped at 500 messages from the last 365 days and covers Inbox, archived mail, user labels, Spam, and Trash. It processes sender/date and bounded text/HTML parts on Android to aggregate sender/link domains and semantic signals. It does not return or persist message bodies, subjects, message IDs, URLs or full sender addresses. It never runs at startup or in the background.
 - On the stable-signed APK, Gmail consent and revocation were manually checked on a physical device. A fresh Gmail consent after revocation has not yet been confirmed. The expanded 500-message scan has not yet been manually tested on a device; no live mailbox scan has been performed.
 - The backend is not called by the Flutter client.
 
@@ -52,6 +52,10 @@ From this directory:
 
 ```bash
 flutter pub get
+# For Web, generate platform files and fetch the matching Drift runtime first.
+flutter create --platforms=web .
+python tool/prepare_web_database.py
+dart run build_runner build --delete-conflicting-outputs
 flutter analyze
 flutter test
 flutter run -d chrome
@@ -97,3 +101,11 @@ the workflow now publishes a downloadable APK artifact only when stable signing
 has been configured successfully. A debug-signed APK is not published as a
 candidate for physical-device OAuth testing because its certificate may change
 between CI runs and therefore may not match the Android OAuth client's SHA-1.
+
+## Multi-source discovery prototype
+
+- Select a local Chrome/Google Takeout `BrowserHistory.json` or a text file of HTTP(S) URLs. The parser retains only candidate hostnames, source and detection date; it never accesses browser storage directly or visits imported URLs.
+- After Google identity verification, the public email search opens the exact address in Google Search only with specific confirmation of the external disclosure. Users manually add verified public page URLs. Automatic Web crawling, account enumeration and third-party login attempts are deliberately absent.
+- A single local inventory merges evidence by canonical catalog domain or normalized host and preserves user review states. `Eliminato (dichiarato)` records an owner declaration, not external confirmation. Single-profile installation only; separate profile inventories are not implemented.
+- Gmail supports 25, 100 and 500 message samples (default 500); repeated scans still cover recent messages, not a fully paginated account history.
+- The Web build now includes the resolved Drift worker and SQLite WASM from upstream releases. Serving the WASM with the correct MIME type and testing persistence across browser reloads remain required before release. Windows/Web Google identity and Gmail authorization are not implemented.

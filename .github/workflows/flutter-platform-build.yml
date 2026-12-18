@@ -11,6 +11,7 @@ on:
   pull_request:
     paths:
       - "apps/digital_footprint_cleaner/**"
+      - ".github/workflows/flutter-platform-build.yml"
   workflow_dispatch:
 
 permissions:
@@ -26,55 +27,52 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.2'
           cache: true
-
       - name: Generate Web platform files
         run: flutter create --platforms=web .
-
       - name: Install dependencies
         run: flutter pub get
-
       - name: Generate Drift code
         run: dart run build_runner build --delete-conflicting-outputs
-
+      - name: Download matching Drift Web runtime
+        run: python tool/prepare_web_database.py
       - name: Build Web release
         run: flutter build web --release
+      - name: Verify Web runtime packaged
+        run: |
+          test -s build/web/sqlite3.wasm
+          test -s build/web/drift_worker.js
 
   build-android:
     name: Build Flutter Android
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: apps/digital_footprint_cleaner
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.2'
           cache: true
-
       - name: Generate Android platform files
         run: flutter create --platforms=android .
-
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
-
       - name: Apply native Credential Manager POC bridge
         run: python tool/prepare_android_credential_manager_poc.py
-
       - name: Run Gmail semantic JVM unit tests
         run: |
           cd android
           log_file="$RUNNER_TEMP/gmail-semantic-gradle.log"
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4; do
             set +e
             ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee "$log_file"
             gradle_status=${PIPESTATUS[0]}
@@ -82,16 +80,15 @@ jobs:
             if [ "$gradle_status" -eq 0 ]; then
               exit 0
             fi
-            if [ "$attempt" -lt 3 ] && grep -Eq 'Received status code 429|HTTP 429' "$log_file"; then
-              delay=$((attempt * 30))
-              echo "Maven Central rate limit detected; retrying dependency resolution in ${delay}s (attempt $((attempt + 1))/3)."
+            if [ "$attempt" -lt 4 ] && grep -Eq 'Received status code 429|HTTP 429' "$log_file"; then
+              delay=$((attempt * 60))
+              echo "Maven Central rate limit detected; retrying dependency resolution in ${delay}s (attempt $((attempt + 1))/4)."
               sleep "$delay"
             else
               exit "$gradle_status"
             fi
           done
           exit 1
-
       - name: Configure stable Android release signing
         id: android_signing
         env:
@@ -100,28 +97,27 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
         run: python tool/configure_android_signing.py
-
       - name: Install dependencies
         run: flutter pub get
-
       - name: Generate Drift code
         run: dart run build_runner build --delete-conflicting-outputs
-
       - name: Test persistent database on Android emulator
+        timeout-minutes: 25
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: yes
         with:
-          api-level: 35
+          api-level: 34
           arch: x86_64
-          profile: pixel_6
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
           emulator-boot-timeout: 600
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: cd apps/digital_footprint_cleaner && flutter test integration_test/app_persistence_test.dart -d emulator-5554
-
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: bash apps/digital_footprint_cleaner/tool/run_android_persistence_test.sh
       - name: Build Android release APK
         run: flutter build apk --release --dart-define=GOOGLE_WEB_CLIENT_ID=772728557656-oukg3f8mpkmnvnu9prub6iu1vbcg7iiu.apps.googleusercontent.com
-
       - name: Report Android signing certificate fingerprints
         run: |
           BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
@@ -135,7 +131,6 @@ jobs:
             echo "ERROR: Release APK is still signed with the Android Debug certificate."
             exit 1
           fi
-
       - name: Upload Android release APK
         if: steps.android_signing.outputs.stable_signing == 'true'
         uses: actions/upload-artifact@v4
@@ -154,24 +149,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.2'
           cache: true
-
       - name: Generate Windows platform files
         run: flutter create --platforms=windows .
-
       - name: Install dependencies
         run: flutter pub get
-
       - name: Generate Drift code
         run: dart run build_runner build --delete-conflicting-outputs
-
       - name: Run Flutter tests on Windows
         run: flutter test
-
       - name: Build Windows release
         run: flutter build windows --release

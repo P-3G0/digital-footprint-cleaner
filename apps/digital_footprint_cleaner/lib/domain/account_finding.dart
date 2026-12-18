@@ -2,6 +2,7 @@ enum FindingStatus {
   needsReview,
   confirmed,
   dismissed,
+  deletionConfirmed,
 }
 
 enum EvidenceType {
@@ -9,6 +10,8 @@ enum EvidenceType {
   linkDomain,
   messagePattern,
   manual,
+  browserHistory,
+  publicWeb,
 }
 
 enum MessageSemanticCategory {
