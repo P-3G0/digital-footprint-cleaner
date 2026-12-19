@@ -1,12 +1,10 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, PlatformException;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'data/account_finding_repository.dart';
-import 'presentation/presentation_logo.dart';
+import 'presentation/service_presentation.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
 import 'domain/mailbox_identity.dart';
@@ -159,7 +157,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [_DfcPalette.nightBlue, _DfcPalette.violet, _DfcPalette.blue, _DfcPalette.nightBlue],
+            colors: [_DfcPalette.nightBlue, _DfcPalette.cardBlue, _DfcPalette.nightBlue],
           ),
         ),
         child: SafeArea(
@@ -171,10 +169,11 @@ class _AppIntroPageState extends State<AppIntroPage> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Image.memory(
-                      base64Decode(presentationLogoBase64.replaceAll(RegExp(r'\s'), '')),
-                      width: 310,
-                      height: 205,
+                    Image.asset(
+                      'assets/branding/lucideas.png',
+                      filterQuality: FilterQuality.high,
+                      width: 360,
+                      height: 220,
                       fit: BoxFit.contain,
                       errorBuilder: (_, __, ___) => Icon(
                         Icons.shield_moon_outlined,
@@ -209,7 +208,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                         style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 17),
                           backgroundColor: colors.primary,
-                          foregroundColor: _DfcPalette.nightBlue,
+                          foregroundColor: _DfcPalette.nearWhite,
                         ),
                       ),
                     ),
@@ -485,11 +484,11 @@ class _DashboardPageState extends State<DashboardPage> {
                   note: 'Richiedono una tua decisione',
                 ),
                 MetricCard(
-                  title: 'Confermati',
+                  title: 'Miei account',
                   value: loading ? '…' : '$confirmed',
                   icon: Icons.verified_outlined,
                   iconColor: _DfcPalette.blue,
-                  note: '$excluded esclusi · $removed dichiarati eliminati',
+                  note: '$excluded non pertinenti · $removed rimozioni dichiarate',
                 ),
               ],
             ),
@@ -503,8 +502,9 @@ class _DashboardPageState extends State<DashboardPage> {
                     Text('Continua', style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 8),
                     const Text(
-                      'Controlla i servizi individuati oppure scegli una fonte: Gmail, cronologia o web. '
-                      'La scansione parte solo dopo il tuo consenso esplicito.',
+                      '1. Scansiona Gmail o importa la cronologia.\n'
+                      '2. Riconosci i tuoi account dai risultati.\n'
+                      '3. Richiedi la rimozione dei servizi che non usi più.',
                     ),
                     const SizedBox(height: 16),
                     Wrap(
@@ -515,13 +515,13 @@ class _DashboardPageState extends State<DashboardPage> {
                           key: const Key('dashboard-open-accounts'),
                           onPressed: widget.onOpenAccounts,
                           icon: const Icon(Icons.language),
-                          label: const Text('Rivedi account'),
+                          label: const Text('Gestisci servizi trovati'),
                         ),
                         OutlinedButton.icon(
                           key: const Key('dashboard-open-scan'),
                           onPressed: widget.onOpenScan,
                           icon: const Icon(Icons.manage_search),
-                          label: const Text('Nuova scansione'),
+                          label: const Text('Cerca i miei account'),
                         ),
                       ],
                     ),
@@ -667,6 +667,7 @@ class _AccountsPageState extends State<AccountsPage> {
           _statusFilter == null || finding.status == _statusFilter;
       final query = _searchQuery.trim().toLowerCase();
       final matchesQuery = query.isEmpty ||
+          ServicePresentation.of(finding).name.toLowerCase().contains(query) ||
           finding.serviceName.toLowerCase().contains(query) ||
           finding.primaryDomain.toLowerCase().contains(query);
       return matchesStatus && matchesQuery;
@@ -731,10 +732,8 @@ class _AccountsPageState extends State<AccountsPage> {
           ),
         const SizedBox(height: 6),
         const Text(
-          'I risultati sono salvati localmente su questo dispositivo. '
-          'Conferma un servizio se riconosci di averlo utilizzato; escludilo '
-          'se l’indizio non ti riguarda. Nessuna delle due azioni modifica '
-          'l’account sul sito esterno o cancella email.',
+          'Scegli un servizio, controlla il motivo per cui è stato trovato e indica se ti appartiene. '
+          'Le decisioni sono locali; per eliminare un account occorre una richiesta separata.',
         ),
         const SizedBox(height: 16),
         TextField(
@@ -762,19 +761,19 @@ class _AccountsPageState extends State<AccountsPage> {
                   setState(() => _statusFilter = FindingStatus.needsReview),
             ),
             ChoiceChip(
-              label: const Text('Confermati'),
+              label: const Text('Miei account'),
               selected: _statusFilter == FindingStatus.confirmed,
               onSelected: (_) =>
                   setState(() => _statusFilter = FindingStatus.confirmed),
             ),
             ChoiceChip(
-              label: const Text('Esclusi'),
+              label: const Text('Non pertinenti'),
               selected: _statusFilter == FindingStatus.dismissed,
               onSelected: (_) =>
                   setState(() => _statusFilter = FindingStatus.dismissed),
             ),
             ChoiceChip(
-              label: const Text('Eliminati'),
+              label: const Text('Rimozioni dichiarate'),
               selected: _statusFilter == FindingStatus.deletionConfirmed,
               onSelected: (_) =>
                   setState(() => _statusFilter = FindingStatus.deletionConfirmed),
@@ -792,6 +791,9 @@ class _AccountsPageState extends State<AccountsPage> {
             padding: EdgeInsets.all(20),
             child: Text('Nessun servizio corrisponde ai filtri selezionati.'),
           )),
+        Text('${visibleFindings.length} risultati su ${_findings.length}',
+            style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 8),
         for (final entry in visibleFindings)
           _AccountFindingCard(
             finding: entry.value,
@@ -877,21 +879,25 @@ class _AccountFindingCard extends StatelessWidget {
     }
   }
 
+
   @override
   Widget build(BuildContext context) {
+    final service = ServicePresentation.of(finding);
     final statusLabel = switch (finding.status) {
       FindingStatus.needsReview => 'Da verificare',
-      FindingStatus.confirmed => 'Confermato',
-      FindingStatus.dismissed => 'Escluso',
-      FindingStatus.deletionConfirmed => 'Eliminato (dichiarato)',
+      FindingStatus.confirmed => 'Mio account',
+      FindingStatus.dismissed => 'Non pertinente',
+      FindingStatus.deletionConfirmed => 'Rimozione dichiarata',
     };
-    final statusColor = switch (finding.status) {
-      FindingStatus.needsReview => _DfcPalette.cyan,
-      FindingStatus.confirmed => _DfcPalette.cyan,
-      FindingStatus.dismissed => _DfcPalette.paleLavender,
-      FindingStatus.deletionConfirmed => _DfcPalette.cyan,
+    final statusIcon = switch (finding.status) {
+      FindingStatus.needsReview => Icons.help_outline,
+      FindingStatus.confirmed => Icons.check_circle_outline,
+      FindingStatus.dismissed => Icons.remove_circle_outline,
+      FindingStatus.deletionConfirmed => Icons.task_alt,
     };
-
+    final isConfirmed = finding.status == FindingStatus.confirmed;
+    final isReview = finding.status == FindingStatus.needsReview;
+    final isDismissed = finding.status == FindingStatus.dismissed;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -899,77 +905,211 @@ class _AccountFindingCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(children: [
-              Expanded(child: Text(finding.serviceName,
-                  style: Theme.of(context).textTheme.titleLarge)),
-              Chip(label: Text(statusLabel), side: BorderSide(color: statusColor)),
-            ]),
-            Text('${finding.category} · ${finding.primaryDomain}'),
-            const SizedBox(height: 8),
-            Text('Forza indicativa dell’indizio: ${(finding.confidence * 100).round()}%'),
-            const SizedBox(height: 8),
-            Text('Evidenze: ${finding.evidence.length}'),
-            for (final evidence in finding.evidence)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '• ${evidence.description}'
-                  '${evidence.observedAt == null ? '' : ' · ${evidence.observedAt!.toLocal().toIso8601String().substring(0, 10)}'}',
-                ),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              CircleAvatar(
+                backgroundColor: _DfcPalette.nightBlue,
+                foregroundColor: _DfcPalette.cyan,
+                child: Icon(service.isInfrastructure ? Icons.dns_outlined : Icons.language),
               ),
-            const SizedBox(height: 12),
-            Text(
-              'Conferma: sposta il servizio in “Confermati”. '
-              'Escludi: l’indizio non ti riguarda; non equivale a eliminare l’account.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: _DfcPalette.paleLavender,
-                  ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(service.name,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                Text(service.category, style: Theme.of(context).textTheme.bodyMedium),
+                Text('Dominio rilevato: ${finding.primaryDomain}',
+                    style: Theme.of(context).textTheme.bodySmall),
+              ])),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              Icon(statusIcon, color: _DfcPalette.cyan, size: 18),
+              const SizedBox(width: 6),
+              Expanded(child: Text(statusLabel, style: const TextStyle(
+                color: _DfcPalette.cyan, fontWeight: FontWeight.w600))),
+            ]),
             const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 4, children: [
-              if (finding.status != FindingStatus.confirmed && finding.status != FindingStatus.deletionConfirmed)
-                OutlinedButton.icon(
+            Text(service.summary),
+            const SizedBox(height: 6),
+            Text('${finding.evidence.length} indizi · attendibilità indicativa ${(finding.confidence * 100).round()}%',
+                style: Theme.of(context).textTheme.bodySmall),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              title: const Text('Perché è stato trovato?'),
+              subtitle: const Text('Mostra fonti, domini e date'),
+              children: [
+                for (final evidence in finding.evidence)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.info_outline),
+                    title: Text(evidence.description),
+                    subtitle: Text([
+                      if (evidence.observedValue != null) evidence.observedValue!,
+                      if (evidence.observedAt != null)
+                        evidence.observedAt!.toLocal().toIso8601String().substring(0, 10),
+                    ].join(' · ')),
+                  ),
+              ],
+            ),
+            const Divider(),
+            if (isReview || isDismissed) ...[
+              Text(isReview ? 'Ti appartiene questo account?' : 'Hai escluso questo indizio.',
+                  style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 8),
+              if (!isDismissed) ...[
+                SizedBox(width: double.infinity, child: FilledButton.icon(
                   onPressed: onConfirm,
                   icon: const Icon(Icons.check),
-                  label: const Text('Conferma'),
-                ),
-              if (finding.status != FindingStatus.dismissed && finding.status != FindingStatus.deletionConfirmed)
-                OutlinedButton.icon(
+                  label: const Text('È un mio account'),
+                )),
+                const Text('Lo riconosco e voglio gestirlo. Non verifica l’accesso al sito.',
+                    style: TextStyle(color: _DfcPalette.paleLavender)),
+                const SizedBox(height: 6),
+                SizedBox(width: double.infinity, child: OutlinedButton.icon(
                   onPressed: onDismiss,
                   icon: const Icon(Icons.close),
-                  label: const Text('Escludi'),
+                  label: const Text('Non mi riguarda'),
+                )),
+                const Text('Escludi l’indizio dai miei account. Non cancella nulla.',
+                    style: TextStyle(color: _DfcPalette.paleLavender)),
+              ] else
+                TextButton.icon(onPressed: onReset, icon: const Icon(Icons.undo),
+                    label: const Text('Rimetti da verificare')),
+            ],
+            if (isConfirmed) ...[
+              const Text('Puoi richiedere la chiusura del tuo account. La richiesta non equivale a una cancellazione avvenuta.'),
+              const SizedBox(height: 8),
+              SizedBox(width: double.infinity, child: FilledButton.icon(
+                key: const Key('request-account-deletion'),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => _DeletionRequestDialog(serviceName: service.name),
                 ),
-              if (finding.status == FindingStatus.confirmed)
-                OutlinedButton.icon(
-                  onPressed: () => _confirmDeletion(context),
-                  icon: const Icon(Icons.task_alt),
-                  label: const Text('Ho eliminato l’account'),
-                ),
-              if (finding.status != FindingStatus.needsReview)
-                TextButton(onPressed: onReset, child: const Text('Annulla decisione')),
-              OutlinedButton.icon(
-                onPressed: () => _openPublicSearch(context),
-                icon: const Icon(Icons.travel_explore),
-                label: const Text('Ricerca web'),
-              ),
+                icon: const Icon(Icons.mail_outline),
+                label: const Text('Richiedi cancellazione via email'),
+              )),
               TextButton.icon(
                 onPressed: () => _openDeletionSearch(context),
                 icon: const Icon(Icons.open_in_new),
-                label: const Text('Come eliminare account'),
+                label: const Text('Trova procedura ufficiale'),
               ),
-            ]),
-            const SizedBox(height: 6),
-            Text(
-              'La ricerca apre il browser e usa solo nome e dominio del servizio, non il tuo indirizzo email. '
-              'I risultati web sono indizi: verifica sempre che il sito sia quello ufficiale. '
-              'Nessun account viene eliminato automaticamente.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: _DfcPalette.paleLavender,
-                  ),
-            ),
+              OutlinedButton.icon(
+                onPressed: () => _confirmDeletion(context),
+                icon: const Icon(Icons.task_alt),
+                label: const Text('Ho ricevuto conferma di rimozione'),
+              ),
+              TextButton.icon(onPressed: onReset, icon: const Icon(Icons.undo),
+                  label: const Text('Rimetti da verificare')),
+            ],
+            if (finding.status == FindingStatus.deletionConfirmed) ...[
+              const Text('Hai dichiarato di aver completato la rimozione. L’app non l’ha verificata presso il servizio.'),
+              TextButton.icon(onPressed: onReset, icon: const Icon(Icons.undo),
+                  label: const Text('Rimetti da verificare')),
+            ],
+            if (isReview || isConfirmed)
+              TextButton.icon(
+                onPressed: () => _openPublicSearch(context),
+                icon: const Icon(Icons.travel_explore),
+                label: const Text('Identifica il servizio sul web'),
+              ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Opens an editable message in the user's mail application, never sends it.
+/// The receiving address must be supplied by the user from an official source.
+class _DeletionRequestDialog extends StatefulWidget {
+  const _DeletionRequestDialog({required this.serviceName});
+  final String serviceName;
+
+  @override
+  State<_DeletionRequestDialog> createState() => _DeletionRequestDialogState();
+}
+
+class _DeletionRequestDialogState extends State<_DeletionRequestDialog> {
+  final _recipient = TextEditingController();
+  String? _feedback;
+  bool _busy = false;
+
+  String get _subject => 'Richiesta chiusura account - ${widget.serviceName}';
+  String get _body => 'Buongiorno,\n\n'
+      'chiedo la chiusura del mio account presso ${widget.serviceName} '
+      'associato all’indirizzo da cui invio questa email e la cancellazione '
+      'dei dati personali che non devono essere conservati. '
+      'Vi chiedo di indicarmi eventuali passaggi di verifica e di confermare '
+      'quando la richiesta sarà stata completata.\n\nGrazie.';
+
+  @override
+  void dispose() {
+    _recipient.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    try {
+      await Clipboard.setData(ClipboardData(text: '$_subject\n\n$_body'));
+      if (mounted) setState(() => _feedback = 'Testo copiato. Nessuna richiesta inviata.');
+    } catch (_) {
+      if (mounted) setState(() => _feedback = 'Copia non disponibile su questo dispositivo.');
+    }
+  }
+
+  Future<void> _compose() async {
+    final address = _recipient.text.trim();
+    if (!isSingleDeletionContact(address)) {
+      setState(() => _feedback = 'Inserisci un solo indirizzo email valido del servizio.');
+      return;
+    }
+    setState(() { _busy = true; _feedback = null; });
+    try {
+      final uri = Uri(scheme: 'mailto', path: address,
+          query: 'subject=${Uri.encodeComponent(_subject)}&body=${Uri.encodeComponent(_body)}');
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (mounted) setState(() => _feedback = opened
+          ? 'Bozza aperta. Controlla il destinatario, usa la casella associata al servizio e invia manualmente.'
+          : 'Nessuna app email disponibile. Puoi copiare il testo.');
+    } catch (_) {
+      if (mounted) setState(() => _feedback = 'Impossibile aprire l’app email. Puoi copiare il testo.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Richiesta a ${widget.serviceName}'),
+      content: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Inserisci l’indirizzo privacy o assistenza pubblicato dal servizio. '
+              'L’app non inventa il destinatario e non invia automaticamente.'),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('deletion-request-recipient'),
+            controller: _recipient,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email ufficiale del servizio'),
+          ),
+          const SizedBox(height: 12),
+          Text(_subject, style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
+          SelectableText(_body),
+          if (_feedback != null) ...[
+            const SizedBox(height: 8),
+            Text(_feedback!, style: const TextStyle(color: _DfcPalette.cyan)),
+          ],
+        ],
+      )),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Chiudi')),
+        TextButton(onPressed: _busy ? null : _copy, child: const Text('Copia testo')),
+        FilledButton(onPressed: _busy ? null : _compose, child: const Text('Apri bozza email')),
+      ],
     );
   }
 }
@@ -1509,7 +1649,7 @@ class _ScanPageState extends State<ScanPage> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.verified_user_outlined),
-          label: Text(_isBusy ? 'Verifica in corso…' : 'Verifica con Google'),
+          label: Text(_isBusy ? 'Verifica in corso…' : 'Verifica proprietà email'),
         ),
         if (!available) ...[
           const SizedBox(height: 12),
@@ -1568,7 +1708,7 @@ class _ScanPageState extends State<ScanPage> {
                           ? null
                           : _authorizeGmail,
                       icon: const Icon(Icons.lock_outline),
-                      label: const Text('Autorizza lettura Gmail'),
+                      label: const Text('Consenti analisi Gmail (sola lettura)'),
                     ),
                     if (widget.onAuthorizeGmail == null)
                       const Padding(
@@ -1648,8 +1788,9 @@ class _ScanPageState extends State<ScanPage> {
                           ? null
                           : _revokeGmailAccess,
                       icon: const Icon(Icons.block_outlined),
-                      label: const Text('Revoca autorizzazione Gmail'),
+                      label: const Text('Revoca accesso dell’app a Gmail'),
                     ),
+                    const Text('Interrompe l’accesso di questa app alla casella. Non revoca gli accessi agli altri siti.'),
                   ],
                 ),
               ),
@@ -1683,8 +1824,9 @@ class _ScanPageState extends State<ScanPage> {
                     key: const Key('google-identity-disconnect-button'),
                     onPressed: _isBusy ? null : _disconnect,
                     icon: const Icon(Icons.logout),
-                    label: const Text('Disconnetti Google'),
+                    label: const Text('Disconnetti identità Google'),
                   ),
+                  const Text('Chiude la sessione nell’app. Per revocare il consenso Gmail usa il pulsante separato.'),
                 ],
               ),
             ),
@@ -1824,13 +1966,31 @@ class PrivacyPage extends StatelessWidget {
   const PrivacyPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const PlaceholderPage(
-        icon: Icons.lock_outline,
-        title: 'Privacy e dati',
-        description:
-            'In questa sezione saranno disponibili posizione dei dati, '
-            'esportazione, cancellazione e autorizzazioni concesse.',
-      );
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(20),
+    children: [
+      Text('Privacy e controllo', style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 12),
+      const Card(child: Padding(padding: EdgeInsets.all(16), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.verified_user_outlined),
+            title: Text('Proprietà della casella'), subtitle: Text('Verifica che l’indirizzo Google sia tuo, senza leggere i messaggi.')),
+          Divider(),
+          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.lock_outline),
+            title: Text('Gmail in sola lettura'), subtitle: Text('L’autorizzazione separata permette la scansione, non l’invio o la cancellazione delle email.')),
+          Divider(),
+          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.storage_outlined),
+            title: Text('Risultati locali'), subtitle: Text('Gli indizi e le tue decisioni sono salvati sul dispositivo.')),
+          Divider(),
+          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.mail_outline),
+            title: Text('Richieste di cancellazione'), subtitle: Text('L’app prepara un testo. Controlla il contatto ufficiale e invia la richiesta dalla tua app email. Nessuna cancellazione automatica.')),
+          Divider(),
+          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.block_outlined),
+            title: Text('Revocare Gmail'), subtitle: Text('Nella sezione Scansione puoi revocare l’autorizzazione di Digital Footprint Cleaner.')),
+        ],
+      ))),
+    ],
+  );
 }
 
 class PlaceholderPage extends StatelessWidget {

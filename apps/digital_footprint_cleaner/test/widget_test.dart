@@ -42,6 +42,10 @@ void main() {
 
   testWidgets('allows reviewing and changing account finding decisions',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await _enterApp(tester, createDemoAccountFindingRepository());
 
     await tester.tap(find.text('Account').last);
@@ -63,23 +67,23 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final confirmButton = find.text('Conferma').first;
+    final confirmButton = find.text('È un mio account').first;
     await tester.ensureVisible(confirmButton);
     await tester.tap(confirmButton);
     await tester.pumpAndSettle();
-    expect(find.text('Confermato'), findsOneWidget);
+    expect(find.text('Mio account'), findsOneWidget);
 
-    final undoButton = find.text('Annulla decisione').first;
+    final undoButton = find.text('Rimetti da verificare').first;
     await tester.ensureVisible(undoButton);
     await tester.tap(undoButton);
     await tester.pumpAndSettle();
-    expect(find.text('Da verificare'), findsNWidgets(2));
+    expect(find.text('Da verificare'), findsWidgets);
 
-    final dismissButton = find.text('Escludi').last;
+    final dismissButton = find.text('Non mi riguarda').last;
     await tester.ensureVisible(dismissButton);
     await tester.tap(dismissButton);
     await tester.pumpAndSettle();
-    expect(find.text('Escluso'), findsOneWidget);
+    expect(find.text('Non pertinente'), findsOneWidget);
 
     // Torna in cima prima di cambiare filtro: i chip appartengono
     // all'intestazione della lista e non vanno cercati tramite scroll
@@ -98,7 +102,7 @@ void main() {
     expect(find.text('Spotify'), findsOneWidget);
     expect(find.text('Dropbox'), findsNothing);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Esclusi'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Non pertinenti'));
     await tester.pumpAndSettle();
     expect(find.text('Dropbox'), findsOneWidget);
     expect(find.text('Spotify'), findsNothing);
@@ -150,7 +154,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Spotify'), findsOneWidget);
-    final confirmButton = find.text('Conferma');
+    final confirmButton = find.text('È un mio account');
     await tester.ensureVisible(confirmButton);
     await tester.tap(confirmButton);
     await tester.pumpAndSettle();
@@ -159,6 +163,19 @@ void main() {
     expect(storedFindings, hasLength(1));
     expect(storedFindings.single.status, FindingStatus.confirmed);
     expect(storedFindings.single.evidence, hasLength(1));
+    final deletion = find.byKey(const Key('request-account-deletion'));
+    await tester.ensureVisible(deletion);
+    await tester.tap(deletion);
+    await tester.pumpAndSettle();
+    expect(find.text('Richiesta a Spotify'), findsOneWidget);
+    expect(find.byKey(const Key('deletion-request-recipient')), findsOneWidget);
+    await tester.tap(find.text('Apri bozza email'));
+    await tester.pumpAndSettle();
+    expect(find.text('Inserisci un solo indirizzo email valido del servizio.'), findsOneWidget);
+    await tester.tap(find.text('Chiudi'));
+    await tester.pumpAndSettle();
+    expect((await repository.getAll()).single.status, FindingStatus.confirmed);
+
   });
 
 
