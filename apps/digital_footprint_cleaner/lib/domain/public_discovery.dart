@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import '../data/account_finding_repository.dart';
 import 'account_finding.dart';
+import 'existing_account_index.dart';
+import 'initial_service_catalog.dart';
 import 'mailbox_identity.dart';
 import 'service_definition.dart';
 
@@ -137,16 +139,14 @@ class PublicDiscovery {
   /// owner's review decision or creating duplicates on repeated imports.
   static Future<int> save(
     AccountFindingRepository repository,
-    List<AccountFinding> findings,
-  ) async {
-    final byDomain = {
-      for (final finding in await repository.getAll())
-        finding.primaryDomain.toLowerCase(): finding,
-    };
+    List<AccountFinding> findings, {
+    List<ServiceDefinition> catalog = initialServiceCatalog,
+  }) async {
+    final byDomain = ExistingAccountIndex(await repository.getAll(), catalog);
     var added = 0;
     for (final finding in findings) {
       final key = finding.primaryDomain.toLowerCase();
-      final existing = byDomain[key];
+      final existing = byDomain.find(key);
       if (existing == null) {
         await repository.add(finding);
         added++;

@@ -1,5 +1,6 @@
 import 'account_classifier.dart';
 import 'account_finding.dart';
+import 'existing_account_index.dart';
 import '../data/account_finding_repository.dart';
 
 /// Live, privacy-minimized progress for an explicit Gmail content scan.
@@ -340,13 +341,13 @@ class GmailScanCoordinator {
     }
 
     final existing = await _repository.getAll();
-    final existingByDomain = {
-      for (final finding in existing) finding.primaryDomain.toLowerCase(): finding,
-    };
+    final existingByDomain = ExistingAccountIndex(existing, _classifier.catalog);
+    final persistedDomain = <String, String>{};
     var inserted = 0;
     for (final finding in findings) {
       final key = finding.primaryDomain.toLowerCase();
-      final stored = existingByDomain[key];
+      final stored = existingByDomain.find(key);
+      persistedDomain[key] = stored?.primaryDomain.toLowerCase() ?? key;
       if (stored == null) {
         await _repository.add(finding);
         inserted++;
@@ -366,7 +367,7 @@ class GmailScanCoordinator {
       for (final finding in refreshed) finding.primaryDomain.toLowerCase(): finding,
     };
     final resultFindings = findings
-        .map((finding) => refreshedByDomain[finding.primaryDomain.toLowerCase()] ?? finding)
+        .map((finding) => refreshedByDomain[persistedDomain[finding.primaryDomain.toLowerCase()]] ?? finding)
         .toList(growable: false);
 
     return GmailScanResult(

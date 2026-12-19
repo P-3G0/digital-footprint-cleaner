@@ -78,6 +78,25 @@ void main() {
         throwsArgumentError);
   });
 
+  test('a previously kept alias is not reintroduced as a new canonical account', () async {
+    final repository = InMemoryAccountFindingRepository([
+      AccountFinding(serviceName: 'mail.example.test', primaryDomain: 'mail.example.test',
+        category: 'Dominio/servizio - da verificare', confidence: 0.15,
+        evidence: const [], status: FindingStatus.kept),
+    ]);
+    final scanner = FakeGmailSenderMetadataScanner(const GmailSenderScanBatch(
+      scannedMessageCount: 1,
+      senderDomains: [GmailSenderDomainAggregate(domain: 'example.test', messageCount: 1)],
+    ));
+    final coordinator = GmailScanCoordinator(scanner: scanner, classifier: classifier, repository: repository);
+    final result = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    expect(result.newFindingsCount, 0);
+    expect(result.decisionFindings, isEmpty);
+    expect((await repository.getAll()).single.primaryDomain, 'mail.example.test');
+    expect((await repository.getAll()).single.status, FindingStatus.kept);
+    expect((await repository.getAll()).single.evidence, isNotEmpty);
+  });
+
   test('requests bounded metadata and preserves both catalog and unknown domains', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       GmailSenderScanBatch(
