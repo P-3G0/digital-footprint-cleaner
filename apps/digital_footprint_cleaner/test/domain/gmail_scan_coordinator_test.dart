@@ -60,6 +60,24 @@ void main() {
     );
   });
 
+  test('passes an explicitly selected recent period to the platform scanner', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(scannedMessageCount: 0, senderDomains: []),
+    );
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: InMemoryAccountFindingRepository([]),
+    );
+    final result = (await coordinator.scan(verifiedEmail: 'owner@example.test', periodDays: 7))!;
+    expect(scanner.receivedLookbackDays, 7);
+    expect(result.periodDays, 7);
+    await expectLater(coordinator.scan(verifiedEmail: 'owner@example.test', periodDays: 0),
+        throwsArgumentError);
+    await expectLater(coordinator.scan(verifiedEmail: 'owner@example.test', periodDays: 366),
+        throwsArgumentError);
+  });
+
   test('requests bounded metadata and preserves both catalog and unknown domains', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       GmailSenderScanBatch(

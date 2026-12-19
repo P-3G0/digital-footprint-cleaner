@@ -7,6 +7,7 @@ import 'data/account_finding_repository.dart';
 import 'presentation/service_presentation.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
+import 'domain/finding_insights.dart';
 import 'domain/mailbox_identity.dart';
 import 'data/google_identity_runtime.dart';
 import 'data/android_gmail_authorization_provider.dart';
@@ -291,10 +292,11 @@ class _HomeShellState extends State<HomeShell> {
             : (email) => gmailAuthorization!.revokeAccess(email: email),
         onScanGmail: gmailScanCoordinator == null
             ? null
-            : (email, maxMessages, onProgress) async {
+            : (email, maxMessages, periodDays, onProgress) async {
                 final result = await gmailScanCoordinator!.scan(
                   verifiedEmail: email,
                   maxMessages: maxMessages,
+                  periodDays: periodDays,
                   onProgress: onProgress,
                 );
                 if (result != null && mounted) {
@@ -310,7 +312,7 @@ class _HomeShellState extends State<HomeShell> {
                 return result;
               },
       ),
-      const PrivacyPage(),
+      PrivacyPage(onOpenScan: () => _selectPage(2)),
     ];
   }
 
@@ -336,7 +338,7 @@ class _HomeShellState extends State<HomeShell> {
     'Panoramica',
     'Account trovati',
     'Scansione',
-    'Privacy',
+    'Strumenti',
   ];
 
   @override
@@ -376,8 +378,8 @@ class _HomeShellState extends State<HomeShell> {
                       label: Text('Scansione'),
                     ),
                     NavigationRailDestination(
-                      icon: Icon(Icons.lock_outline),
-                      label: Text('Privacy'),
+                      icon: Icon(Icons.tune),
+                      label: Text('Strumenti'),
                     ),
                   ],
                 ),
@@ -404,8 +406,8 @@ class _HomeShellState extends State<HomeShell> {
                       label: 'Scansione',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.lock_outline),
-                      label: 'Privacy',
+                      icon: Icon(Icons.tune),
+                      label: 'Strumenti',
                     ),
                   ],
                 ),
@@ -579,6 +581,7 @@ class AccountsPage extends StatefulWidget {
 class _AccountsPageState extends State<AccountsPage> {
   String _searchQuery = '';
   late FindingStatus? _statusFilter;
+  FindingSignal? _signalFilter;
   List<AccountFinding> _findings = [];
   bool _isLoading = true;
   bool _saving = false;
@@ -653,6 +656,14 @@ class _AccountsPageState extends State<AccountsPage> {
     }
   }
 
+  Future<void> _openGmail() async {
+    final opened = await _openExternalLink(widget.linkLauncher, Uri.parse('https://mail.google.com/'));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(opened
+        ? 'In Gmail cerca Gestisci abbonamenti. Verifica prima la casella.'
+        : 'Impossibile aprire Gmail. Puoi usare la tua app Gmail.')));
+  }
+
   bool _matchesFilter(AccountFinding finding) {
     if (_statusFilter == null) return true;
     if (_statusFilter == FindingStatus.needsReview) return finding.status.requiresDecision;
@@ -663,7 +674,7 @@ class _AccountsPageState extends State<AccountsPage> {
   Widget build(BuildContext context) {
     final query = _searchQuery.trim().toLowerCase();
     final visibleFindings = _findings.where((finding) =>
-        _matchesFilter(finding) && (query.isEmpty ||
+        _matchesFilter(finding) && (_signalFilter == null || FindingInsights(finding).signal == _signalFilter) && (query.isEmpty ||
           ServicePresentation.of(finding).name.toLowerCase().contains(query) ||
           finding.serviceName.toLowerCase().contains(query) ||
           finding.primaryDomain.toLowerCase().contains(query))).toList();
@@ -683,6 +694,7 @@ class _AccountsPageState extends State<AccountsPage> {
               crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Ultima scansione', style: Theme.of(context).textTheme.titleMedium),
                 Text('Email analizzate: ${result.scannedMessageCount} · nuovi elementi: ${result.newFindingsCount}'),
+                Text('Periodo: ultimi ${result.periodDays} giorni'),
                 Text('Da decidere nel campione: ${result.decisionFindings.length}'),
                 if (result.truncated)
                   Text('Campione limitato a ${result.messageLimit} messaggi, non tutta la casella.'),
@@ -713,6 +725,18 @@ class _AccountsPageState extends State<AccountsPage> {
                 onSelected: _saving ? null : (_) => setState(() => _statusFilter = option.$1)),
         ]),
         const SizedBox(height: 8),
+        DropdownButton<FindingSignal?>(
+          key: const Key('signal-filter'),
+          isExpanded: true,
+          value: _signalFilter,
+          hint: const Text('Tutti i tipi di indizio'),
+          items: [
+            const DropdownMenuItem<FindingSignal?>(value: null, child: Text('Tutti i tipi di indizio')),
+            for (final signal in FindingSignal.values)
+              DropdownMenuItem<FindingSignal?>(value: signal, child: Text(signal.label)),
+          ],
+          onChanged: _saving ? null : (value) => setState(() => _signalFilter = value),
+        ),
         if (_saving) const LinearProgressIndicator(),
         Text('${visibleFindings.length} su ${_findings.length} servizi',
             style: Theme.of(context).textTheme.bodySmall),
@@ -721,7 +745,9 @@ class _AccountsPageState extends State<AccountsPage> {
           Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(
             _findings.isEmpty
               ? 'Nessun servizio ancora. Avvia la scansione.'
-              : query.isNotEmpty
+              : _signalFilter != null
+                ? 'Nessun servizio con questo tipo di indizio.'
+                : query.isNotEmpty
                 ? 'Nessun servizio corrisponde alla ricerca.'
                 : _statusFilter == FindingStatus.needsReview
                   ? 'Nessuna nuova decisione da prendere. I servizi mantenuti sono nella scheda Mantenuti.'
@@ -736,6 +762,7 @@ class _AccountsPageState extends State<AccountsPage> {
             onRemove: () => _startRemoval(finding),
             onDismiss: () => _updateStatus(finding, FindingStatus.dismissed),
             onReset: () => _updateStatus(finding, FindingStatus.needsReview),
+            onNewsletters: () => _openGmail(),
           ),
       ],
     );
@@ -746,7 +773,7 @@ class _AccountFindingCard extends StatelessWidget {
   const _AccountFindingCard({
     required this.finding, required this.enabled,
     required this.onKeep, required this.onRemove,
-    required this.onDismiss, required this.onReset, super.key,
+    required this.onDismiss, required this.onReset, required this.onNewsletters, super.key,
   });
   final AccountFinding finding;
   final bool enabled;
@@ -754,6 +781,7 @@ class _AccountFindingCard extends StatelessWidget {
   final VoidCallback onRemove;
   final VoidCallback onDismiss;
   final VoidCallback onReset;
+  final VoidCallback onNewsletters;
 
   @override
   Widget build(BuildContext context) {
@@ -769,9 +797,9 @@ class _AccountFindingCard extends StatelessWidget {
     final isReview = finding.status.requiresDecision;
     final isPending = finding.status == FindingStatus.removalPending;
     final isKept = finding.status == FindingStatus.kept;
-    final latest = finding.evidence.map((e) => e.observedAt)
-        .whereType<DateTime>().fold<DateTime?>(null, (previous, next) =>
-          previous == null || next.isAfter(previous) ? next : previous);
+    final insights = FindingInsights(finding);
+    final latest = insights.latestObservedAt;
+    String date(DateTime value) => value.toLocal().toIso8601String().substring(0, 10);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
@@ -791,11 +819,18 @@ class _AccountFindingCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(statusLabel, style: const TextStyle(color: _DfcPalette.cyan, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
-          Text(service.summary, style: Theme.of(context).textTheme.bodyMedium),
+          Text(insights.signal.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text(insights.explanation, style: Theme.of(context).textTheme.bodyMedium),
+          if (service.category == 'Servizio non identificato')
+            const Text('Nome del servizio non verificato.'),
           const SizedBox(height: 4),
-          Text('${finding.evidence.length} indizi${latest == null ? '' : ' · ultimo: ${latest.toLocal().toIso8601String().substring(0, 10)}'}',
+          Text('${finding.evidence.length} indizi${latest == null ? '' : ' · ultimo indizio: ${date(latest)}'}',
               style: Theme.of(context).textTheme.bodySmall),
+          if (insights.latestAccountSignalAt case final accountDate?)
+            Text('Ultimo segnale account: ${date(accountDate)}', style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 10),
+          if (insights.signal == FindingSignal.newsletter && isReview)
+            TextButton(onPressed: enabled ? onNewsletters : null, child: const Text('Apri Gmail per disiscriverti')),
           if (isReview) ...[
             Row(children: [
               Expanded(child: FilledButton(
@@ -982,7 +1017,7 @@ class ScanPage extends StatefulWidget {
   final Future<void> Function()? onDisconnect;
   final Future<GmailAuthorizationGrant?> Function(String email)? onAuthorizeGmail;
   final Future<void> Function(String email)? onRevokeGmail;
-  final Future<GmailScanResult?> Function(String email, int maxMessages, GmailScanProgressCallback? onProgress)? onScanGmail;
+  final Future<GmailScanResult?> Function(String email, int maxMessages, int periodDays, GmailScanProgressCallback? onProgress)? onScanGmail;
   final Future<int> Function(List<AccountFinding> findings)? onSaveDiscovery;
 
   @override
@@ -999,6 +1034,7 @@ class _ScanPageState extends State<ScanPage> {
   GmailScanResult? _scanResult;
   GmailScanProgress? _scanProgress;
   int _requestedMessageLimit = GmailScanCoordinator.maxMessagesPerScan;
+  int _periodDays = GmailScanCoordinator.lookbackDays;
   static const _discovery = PublicDiscovery(catalog: initialServiceCatalog);
 
   @override
@@ -1293,7 +1329,7 @@ class _ScanPageState extends State<ScanPage> {
       builder: (context) => AlertDialog(
         title: const Text('Avviare la scansione Gmail?'),
         content: Text(
-          'La scansione esaminerà al massimo $_requestedMessageLimit messaggi degli ultimi 365 giorni, in tutta la casella Gmail: posta in arrivo, archivio ed etichette, inclusi Spam e Cestino. '
+          'La scansione esaminerà al massimo $_requestedMessageLimit messaggi degli ultimi $_periodDays giorni, in tutta la casella Gmail: posta in arrivo, archivio ed etichette, inclusi Spam e Cestino. '
           'Per ogni messaggio verranno letti mittente, data e parti testuali/HTML necessarie a estrarre i domini dei link. Questa elaborazione avviene sul dispositivo: corpi, oggetti, indirizzi completi e URL non vengono salvati né inviati al backend. '
           'Saranno salvati localmente soltanto i domini aggregati e le relative evidenze. '
           'Google potrebbe chiedere nuovamente il consenso.',
@@ -1316,7 +1352,7 @@ class _ScanPageState extends State<ScanPage> {
       );
     });
     try {
-      final result = await scan(identity.email, _requestedMessageLimit, (progress) {
+      final result = await scan(identity.email, _requestedMessageLimit, _periodDays, (progress) {
         if (mounted) setState(() => _scanProgress = progress);
       });
       if (!mounted) return;
@@ -1604,7 +1640,15 @@ class _ScanPageState extends State<ScanPage> {
                         failed: _isError,
                       ),
                     ],
-                    const Text('Dimensione campione Gmail'),
+                    const Text('Periodo da analizzare'),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, runSpacing: 4, children: [
+                      for (final days in [7, 30, 90, 365])
+                        ChoiceChip(label: Text('$days giorni'), selected: _periodDays == days,
+                          onSelected: _isBusy ? null : (_) => setState(() => _periodDays = days)),
+                    ]),
+                    const SizedBox(height: 12),
+                    const Text('Numero massimo di email'),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
@@ -1619,7 +1663,7 @@ class _ScanPageState extends State<ScanPage> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    const Text('In caso di errore di quota prova prima con 25 email. Ogni scansione riparte dai messaggi più recenti.'),
+                    const Text('Per un controllo veloce scegli 7 giorni. In caso di errore di quota prova 25 email. La scansione parte dai messaggi più recenti del periodo; non prosegue automaticamente dal punto precedente.'),
                     const SizedBox(height: 12),
                     FilledButton.icon(
                       key: const Key('gmail-sender-scan-button'),
@@ -1814,33 +1858,92 @@ class _GmailScanProgressCard extends StatelessWidget {
   }
 }
 
+/// Open only a deliberately chosen destination. Failure is reported to caller.
+Future<bool> _openExternalLink(ExternalLinkLauncher launcher, Uri uri) async {
+  for (final mode in [LaunchMode.externalApplication, LaunchMode.platformDefault]) {
+    try {
+      if (await launcher(uri, mode)) return true;
+    } catch (_) {
+      // Try the platform's default handler before reporting failure.
+    }
+  }
+  return false;
+}
+
 class PrivacyPage extends StatelessWidget {
-  const PrivacyPage({super.key});
+  const PrivacyPage({
+    required this.onOpenScan,
+    this.linkLauncher = _defaultExternalLinkLauncher,
+    super.key,
+  });
+
+  final VoidCallback onOpenScan;
+  final ExternalLinkLauncher linkLauncher;
+
+  Future<void> _open(BuildContext context, String url) async {
+    final opened = await _openExternalLink(linkLauncher, Uri.parse(url));
+    if (context.mounted && !opened) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Impossibile aprire il collegamento. Riprova nel browser.')),
+      );
+    }
+  }
+
+  Widget _tool(BuildContext context, {required IconData icon, required String title,
+      required String description, required String action, required VoidCallback onPressed,
+      String? guideUrl, Key? buttonKey}) => Card(
+    child: Padding(padding: const EdgeInsets.all(14), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: _DfcPalette.cyan),
+          const SizedBox(width: 10),
+          Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+        ]),
+        const SizedBox(height: 8),
+        Text(description),
+        const SizedBox(height: 10),
+        SizedBox(width: double.infinity, child: FilledButton(
+          key: buttonKey, onPressed: onPressed, child: Text(action),
+        )),
+        if (guideUrl != null)
+          TextButton(onPressed: () => _open(context, guideUrl), child: const Text('Istruzioni ufficiali')),
+      ],
+    )),
+  );
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(20),
+    padding: const EdgeInsets.all(16),
     children: [
-      Text('Privacy e controllo', style: Theme.of(context).textTheme.headlineSmall),
+      Text('Altri strumenti di pulizia', style: Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height: 12),
-      const Card(child: Padding(padding: EdgeInsets.all(16), child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start, children: [
-          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.verified_user_outlined),
-            title: Text('Proprietà della casella'), subtitle: Text('Verifica che l’indirizzo Google sia tuo, senza leggere i messaggi.')),
-          Divider(),
-          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.lock_outline),
-            title: Text('Gmail in sola lettura'), subtitle: Text('L’autorizzazione separata permette la scansione, non l’invio o la cancellazione delle email.')),
-          Divider(),
-          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.storage_outlined),
-            title: Text('Risultati locali'), subtitle: Text('Gli indizi e le tue decisioni sono salvati sul dispositivo.')),
-          Divider(),
-          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.mail_outline),
-            title: Text('Eliminazione account'), subtitle: Text('L’app apre il percorso di chiusura sul sito del servizio. Non invia email e non conferma automaticamente la rimozione.')),
-          Divider(),
-          ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.block_outlined),
-            title: Text('Revocare Gmail'), subtitle: Text('Nella sezione Scansione puoi revocare l’autorizzazione di Digital Footprint Cleaner.')),
+      _tool(context, icon: Icons.link_off, title: 'Accessi con Google',
+        description: 'Controlla le app e i siti collegati al tuo Account Google. Puoi revocare un collegamento, ma questo non elimina l’account del servizio.',
+        action: 'Gestisci accessi Google', buttonKey: const Key('google-connections-tool'),
+        onPressed: () => _open(context, 'https://myaccount.google.com/linkedapps')),
+      const SizedBox(height: 10),
+      _tool(context, icon: Icons.mail_outline, title: 'Newsletter e iscrizioni',
+        description: 'In Gmail, apri Altro > Gestisci abbonamenti, se disponibile. Controlla la casella e disiscriviti dalle comunicazioni che non vuoi ricevere.',
+        action: 'Apri Gmail', buttonKey: const Key('newsletter-tool'),
+        guideUrl: 'https://support.google.com/mail/answer/15621070?hl=it',
+        onPressed: () => _open(context, 'https://mail.google.com/')),
+      const SizedBox(height: 10),
+      _tool(context, icon: Icons.public, title: 'Esposizione pubblica e cronologia',
+        description: 'Cerca il tuo indirizzo verificato sul web oppure importa la cronologia per trovare altri indizi. Una visita non dimostra l’esistenza di un account.',
+        action: 'Apri scansione', buttonKey: const Key('public-discovery-tool'),
+        onPressed: onOpenScan),
+      const SizedBox(height: 10),
+      const Card(child: ExpansionTile(
+        title: Text('Privacy dei tuoi dati'),
+        children: [
+          ListTile(leading: Icon(Icons.lock_outline), title: Text('Gmail in sola lettura'),
+            subtitle: Text('Non inviamo né cancelliamo email. Revoca l’autorizzazione dalla pagina Scansione.')),
+          ListTile(leading: Icon(Icons.storage_outlined), title: Text('Risultati locali'),
+            subtitle: Text('Gli indizi e le tue decisioni sono salvati sul dispositivo.')),
+          ListTile(leading: Icon(Icons.delete_outline), title: Text('Chiusura account'),
+            subtitle: Text('Apriamo il sito del servizio. Conferma la rimozione soltanto quando è realmente completata.')),
         ],
-      ))),
+      )),
     ],
   );
 }

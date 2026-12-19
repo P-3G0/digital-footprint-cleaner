@@ -19,6 +19,35 @@ Future<void> _enterApp(WidgetTester tester, AccountFindingRepository repository)
 }
 
 void main() {
+  testWidgets('tools open only official destinations and navigate to discovery', (tester) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final opened = <Uri>[];
+    var scanOpened = false;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PrivacyPage(
+      onOpenScan: () => scanOpened = true,
+      linkLauncher: (uri, mode) async { opened.add(uri); return true; },
+    ))));
+    for (final entry in [
+      ('google-connections-tool', 'https://myaccount.google.com/linkedapps'),
+      ('newsletter-tool', 'https://mail.google.com/'),
+    ]) {
+      final button = find.byKey(Key(entry.$1));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(opened.last.toString(), entry.$2);
+    }
+    final discovery = find.byKey(const Key('public-discovery-tool'));
+    await tester.ensureVisible(discovery);
+    await tester.tap(discovery);
+    await tester.pumpAndSettle();
+    expect(scanOpened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('mobile dashboard metrics actually navigate to the correct filters',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(393, 852);

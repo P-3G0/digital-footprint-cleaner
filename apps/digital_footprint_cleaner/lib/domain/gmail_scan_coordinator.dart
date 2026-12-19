@@ -95,10 +95,12 @@ class GmailScanResult {
     required this.newFindingsCount,
     required this.truncated,
     this.messageLimit = 500,
+    this.periodDays = 365,
   });
 
   final int scannedMessageCount;
   final int messageLimit;
+  final int periodDays;
 
   /// Includes catalog matches and explicitly labelled unclassified domains.
   /// A sender-domain observation alone is never proof of account ownership.
@@ -166,10 +168,14 @@ class GmailScanCoordinator {
   Future<GmailScanResult?> scan({
     required String verifiedEmail,
     int maxMessages = maxMessagesPerScan,
+    int periodDays = lookbackDays,
     GmailScanProgressCallback? onProgress,
   }) async {
     if (maxMessages < 1 || maxMessages > maxMessagesPerScan) {
       throw ArgumentError.value(maxMessages, 'maxMessages', 'Must be between 1 and 500.');
+    }
+    if (periodDays < 1 || periodDays > lookbackDays) {
+      throw ArgumentError.value(periodDays, 'periodDays', 'Must be between 1 and 365.');
     }
     final email = verifiedEmail.trim();
     if (!_isValidEmailShape(email)) {
@@ -183,7 +189,7 @@ class GmailScanCoordinator {
     final batch = await _scanner.scanSenderDomains(
       expectedEmail: email,
       maxMessages: maxMessages,
-      lookbackDays: lookbackDays,
+      lookbackDays: periodDays,
       onProgress: onProgress,
     );
 
@@ -216,7 +222,7 @@ class GmailScanCoordinator {
           type: EvidenceType.senderDomain,
           description:
               'Dominio mittente osservato in ${aggregate.messageCount} messaggi '
-              'nell’ultimo anno; non costituisce prova di registrazione',
+              'nel periodo analizzato; non costituisce prova di registrazione',
           observedAt: aggregate.latestMessageAt,
           observedValue: domain,
         ),
@@ -369,6 +375,7 @@ class GmailScanCoordinator {
       newFindingsCount: inserted,
       truncated: batch.truncated,
       messageLimit: maxMessages,
+      periodDays: periodDays,
     );
   }
 

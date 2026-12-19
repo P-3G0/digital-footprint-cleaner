@@ -20,6 +20,24 @@ abstract interface class AccountFindingRepository {
   Future<void> updateStatus(AccountFinding finding, FindingStatus status);
 }
 
+String _evidenceKey(EvidenceType type, String? value, MessageSemanticCategory? category) =>
+    '${type.name}|${(value ?? '').toLowerCase()}|${category?.name ?? ''}';
+
+bool _isNewer(DateTime? candidate, DateTime? previous) =>
+    candidate != null && (previous == null || candidate.isAfter(previous));
+
+Map<String, AccountEvidence> _newestEvidence(Iterable<AccountEvidence> items) {
+  final result = <String, AccountEvidence>{};
+  for (final item in items) {
+    final key = _evidenceKey(item.type, item.observedValue, item.semanticCategory);
+    final old = result[key];
+    if (old == null || _isNewer(item.observedAt, old.observedAt)) {
+      result[key] = item;
+    }
+  }
+  return result;
+}
+
 /// Lightweight repository retained for the demo UI and fast unit tests.
 AccountFinding _findingWithId(AccountFinding finding, int id) {
   return AccountFinding(
@@ -73,14 +91,7 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
         stored.serviceName != finding.serviceName) {
       throw StateError('Finding identity $id does not match the stored record.');
     }
-    final merged = <String, AccountEvidence>{
-      for (final item in stored.evidence)
-        '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}': item,
-    };
-    for (final item in evidence) {
-      final key = '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}';
-      merged.putIfAbsent(key, () => item);
-    }
+    final merged = _newestEvidence([...stored.evidence, ...evidence]);
     _findings[index] = stored.copyWith(
       confidence: confidence > stored.confidence ? confidence : stored.confidence,
       evidence: merged.values.toList(growable: false),
@@ -265,13 +276,25 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
       final existingRows = await (_database.select(_database.accountEvidenceEntries)
             ..where((row) => row.findingId.equals(id)))
           .get();
-      final knownEvidence = existingRows
-          .map((row) => '${row.type.name}|${(row.observedValue ?? '').toLowerCase()}|${row.semanticCategory?.name ?? ''}')
-          .toSet();
+      final knownEvidence = {
+        for (final row in existingRows)
+          _evidenceKey(row.type, row.observedValue, row.semanticCategory): row,
+      };
 
-      for (final item in evidence) {
-        final key = '${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}';
-        if (!knownEvidence.add(key)) continue;
+      for (final entry in _newestEvidence(evidence).entries) {
+        final item = entry.value;
+        final previous = knownEvidence[entry.key];
+        if (previous != null) {
+          if (_isNewer(item.observedAt, previous.observedAt)) {
+            await (_database.update(_database.accountEvidenceEntries)
+                  ..where((row) => row.id.equals(previous.id)))
+                .write(AccountEvidenceEntriesCompanion(
+                  observedAt: Value(item.observedAt),
+                  description: Value(item.description),
+                ));
+          }
+          continue;
+        }
         await _database.into(_database.accountEvidenceEntries).insert(
           AccountEvidenceEntriesCompanion.insert(
             findingId: id,

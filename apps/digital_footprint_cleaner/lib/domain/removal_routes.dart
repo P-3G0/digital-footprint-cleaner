@@ -119,6 +119,52 @@ const removalRoutes = <String, RemovalRoute>{
     kind: RemovalRouteKind.guide,
     note: 'Non è disponibile un collegamento web di eliminazione verificato. Nell’app TikTok: Profilo, Menu, Impostazioni e privacy, Account, Disattiva o elimina l’account. Scegli l’eliminazione.',
   ),
+  'github.com': RemovalRoute(
+    url: 'https://docs.github.com/en/account-and-profile/how-tos/account-management/deleting-your-personal-account',
+    kind: RemovalRouteKind.guide,
+    note: 'Apri le istruzioni GitHub per eliminare l’account personale. Controlla prima repository e organizzazioni proprietarie.',
+  ),
+  'reddit.com': RemovalRoute(
+    url: 'https://www.reddit.com/settings/account',
+    kind: RemovalRouteKind.settings,
+    note: 'Apri le impostazioni Account e cerca Delete Account in fondo alla pagina.',
+    helpUrl: 'https://support.reddithelp.com/hc/en-us/articles/204579509-How-do-I-delete-my-account',
+  ),
+  'discord.com': RemovalRoute(
+    url: 'https://support.discord.com/hc/it/articles/212500837-Come-eliminare-il-proprio-account-Discord',
+    kind: RemovalRouteKind.guide,
+    note: 'Apri le istruzioni ufficiali. Prima di eliminare l’account potrebbe essere necessario trasferire i server di cui sei proprietario.',
+  ),
+  'openai.com': RemovalRoute(
+    url: 'https://privacy.openai.com/',
+    kind: RemovalRouteKind.settings,
+    note: 'Nel portale privacy scegli la richiesta di eliminazione dell’account personale. L’eliminazione riguarda l’account OpenAI.',
+    helpUrl: 'https://help.openai.com/it-it/articles/6378407-deleting-your-chatgpt-account',
+    requiresCaution: true,
+  ),
+  'chatgpt.com': RemovalRoute(
+    url: 'https://privacy.openai.com/',
+    kind: RemovalRouteKind.settings,
+    note: 'Nel portale privacy scegli la richiesta di eliminazione dell’account personale. L’eliminazione riguarda l’account OpenAI.',
+    helpUrl: 'https://help.openai.com/it-it/articles/6378407-deleting-your-chatgpt-account',
+    requiresCaution: true,
+  ),
+  'ebay.it': RemovalRoute(
+    url: 'https://www.ebay.it/help/account/changing-account-settings/closing-account?id=4199',
+    kind: RemovalRouteKind.guide,
+    note: 'Segui la procedura Chiudere l’account. Verifica prima ordini, pagamenti e controversie aperte.',
+  ),
+  'pinterest.com': RemovalRoute(
+    url: 'https://help.pinterest.com/it/article/deactivate-or-close-your-account',
+    kind: RemovalRouteKind.guide,
+    note: 'Segui le istruzioni per eliminare l’account, non soltanto disattivarlo.',
+  ),
+  'snapchat.com': RemovalRoute(
+    url: 'https://accounts.snapchat.com/',
+    kind: RemovalRouteKind.settings,
+    note: 'Nel portale account scegli Elimina il mio account. Dopo la disattivazione la rimozione può richiedere un periodo di attesa.',
+    helpUrl: 'https://help.snapchat.com/hc/it/articles/7012328360596-Come-faccio-a-disattivare-o-eliminare-il-mio-account-Snapchat',
+  ),
 };
 
 RemovalRoute? removalRouteForDomain(String domain) {

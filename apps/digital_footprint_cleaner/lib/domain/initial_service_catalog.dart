@@ -93,4 +93,46 @@ const initialServiceCatalog = <ServiceDefinition>[
     category: 'Software',
     domains: ['adobe.com'],
   ),
+  ServiceDefinition(
+    name: 'GitHub',
+    primaryDomain: 'github.com',
+    category: 'Software',
+    domains: ['github.com'],
+  ),
+  ServiceDefinition(
+    name: 'Reddit',
+    primaryDomain: 'reddit.com',
+    category: 'Social networks',
+    domains: ['reddit.com'],
+  ),
+  ServiceDefinition(
+    name: 'Discord',
+    primaryDomain: 'discord.com',
+    category: 'Social networks',
+    domains: ['discord.com'],
+  ),
+  ServiceDefinition(
+    name: 'OpenAI / ChatGPT',
+    primaryDomain: 'openai.com',
+    category: 'Software',
+    domains: ['openai.com', 'chatgpt.com'],
+  ),
+  ServiceDefinition(
+    name: 'eBay Italia',
+    primaryDomain: 'ebay.it',
+    category: 'Shopping',
+    domains: ['ebay.it'],
+  ),
+  ServiceDefinition(
+    name: 'Pinterest',
+    primaryDomain: 'pinterest.com',
+    category: 'Social networks',
+    domains: ['pinterest.com'],
+  ),
+  ServiceDefinition(
+    name: 'Snapchat',
+    primaryDomain: 'snapchat.com',
+    category: 'Social networks',
+    domains: ['snapchat.com'],
+  ),
 ];
