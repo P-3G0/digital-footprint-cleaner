@@ -1,5 +1,6 @@
 import 'account_classifier.dart';
 import 'account_finding.dart';
+import 'existing_account_index.dart';
 import '../data/account_finding_repository.dart';
 
 /// Live, privacy-minimized progress for an explicit Gmail content scan.
@@ -94,15 +95,24 @@ class GmailScanResult {
     required this.matchedFindings,
     required this.newFindingsCount,
     required this.truncated,
+    this.messageLimit = 500,
+    this.periodDays = 365,
   });
 
   final int scannedMessageCount;
+  final int messageLimit;
+  final int periodDays;
 
   /// Includes catalog matches and explicitly labelled unclassified domains.
   /// A sender-domain observation alone is never proof of account ownership.
   final List<AccountFinding> matchedFindings;
   final int newFindingsCount;
   final bool truncated;
+
+  /// Only undecided results are presented in the next review queue. Existing
+  /// keep, pending-removal and dismissed decisions remain in the inventory.
+  List<AccountFinding> get decisionFindings => matchedFindings
+      .where((finding) => finding.status.requiresDecision).toList(growable: false);
 
   int get recognizedServiceCount => matchedFindings
       .where((finding) =>
@@ -158,8 +168,16 @@ class GmailScanCoordinator {
 
   Future<GmailScanResult?> scan({
     required String verifiedEmail,
+    int maxMessages = maxMessagesPerScan,
+    int periodDays = lookbackDays,
     GmailScanProgressCallback? onProgress,
   }) async {
+    if (maxMessages < 1 || maxMessages > maxMessagesPerScan) {
+      throw ArgumentError.value(maxMessages, 'maxMessages', 'Must be between 1 and 500.');
+    }
+    if (periodDays < 1 || periodDays > lookbackDays) {
+      throw ArgumentError.value(periodDays, 'periodDays', 'Must be between 1 and 365.');
+    }
     final email = verifiedEmail.trim();
     if (!_isValidEmailShape(email)) {
       throw ArgumentError.value(
@@ -171,15 +189,15 @@ class GmailScanCoordinator {
 
     final batch = await _scanner.scanSenderDomains(
       expectedEmail: email,
-      maxMessages: maxMessagesPerScan,
-      lookbackDays: lookbackDays,
+      maxMessages: maxMessages,
+      lookbackDays: periodDays,
       onProgress: onProgress,
     );
 
     if (batch == null) return null;
 
     if (batch.scannedMessageCount < 0 ||
-        batch.scannedMessageCount > maxMessagesPerScan) {
+        batch.scannedMessageCount > maxMessages) {
       throw StateError('The Gmail scanner returned an invalid message count.');
     }
 
@@ -205,7 +223,7 @@ class GmailScanCoordinator {
           type: EvidenceType.senderDomain,
           description:
               'Dominio mittente osservato in ${aggregate.messageCount} messaggi '
-              'nell’ultimo anno; non costituisce prova di registrazione',
+              'nel periodo analizzato; non costituisce prova di registrazione',
           observedAt: aggregate.latestMessageAt,
           observedValue: domain,
         ),
@@ -323,13 +341,13 @@ class GmailScanCoordinator {
     }
 
     final existing = await _repository.getAll();
-    final existingByDomain = {
-      for (final finding in existing) finding.primaryDomain.toLowerCase(): finding,
-    };
+    final existingByDomain = ExistingAccountIndex(existing, _classifier.catalog);
+    final persistedDomain = <String, String>{};
     var inserted = 0;
     for (final finding in findings) {
       final key = finding.primaryDomain.toLowerCase();
-      final stored = existingByDomain[key];
+      final stored = existingByDomain.find(key);
+      persistedDomain[key] = stored?.primaryDomain.toLowerCase() ?? key;
       if (stored == null) {
         await _repository.add(finding);
         inserted++;
@@ -349,7 +367,7 @@ class GmailScanCoordinator {
       for (final finding in refreshed) finding.primaryDomain.toLowerCase(): finding,
     };
     final resultFindings = findings
-        .map((finding) => refreshedByDomain[finding.primaryDomain.toLowerCase()] ?? finding)
+        .map((finding) => refreshedByDomain[persistedDomain[finding.primaryDomain.toLowerCase()]] ?? finding)
         .toList(growable: false);
 
     return GmailScanResult(
@@ -357,6 +375,8 @@ class GmailScanCoordinator {
       matchedFindings: List<AccountFinding>.unmodifiable(resultFindings),
       newFindingsCount: inserted,
       truncated: batch.truncated,
+      messageLimit: maxMessages,
+      periodDays: periodDays,
     );
   }
 

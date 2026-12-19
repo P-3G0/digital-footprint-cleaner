@@ -36,6 +36,67 @@ void main() {
   );
   const classifier = AccountClassifier(catalog: [service]);
 
+  test('supports a smaller diagnostic sample and enforces the requested cap', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(scannedMessageCount: 0, senderDomains: [], truncated: true),
+    );
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: InMemoryAccountFindingRepository([]),
+    );
+    final result = (await coordinator.scan(verifiedEmail: 'owner@example.test', maxMessages: 25))!;
+    expect(scanner.receivedMaxMessages, 25);
+    expect(result.messageLimit, 25);
+    expect(result.truncated, isTrue);
+    await expectLater(
+      coordinator.scan(verifiedEmail: 'owner@example.test', maxMessages: 501),
+      throwsArgumentError,
+    );
+    scanner.batch = const GmailSenderScanBatch(scannedMessageCount: 26, senderDomains: []);
+    await expectLater(
+      coordinator.scan(verifiedEmail: 'owner@example.test', maxMessages: 25),
+      throwsStateError,
+    );
+  });
+
+  test('passes an explicitly selected recent period to the platform scanner', () async {
+    final scanner = FakeGmailSenderMetadataScanner(
+      const GmailSenderScanBatch(scannedMessageCount: 0, senderDomains: []),
+    );
+    final coordinator = GmailScanCoordinator(
+      scanner: scanner,
+      classifier: classifier,
+      repository: InMemoryAccountFindingRepository([]),
+    );
+    final result = (await coordinator.scan(verifiedEmail: 'owner@example.test', periodDays: 7))!;
+    expect(scanner.receivedLookbackDays, 7);
+    expect(result.periodDays, 7);
+    await expectLater(coordinator.scan(verifiedEmail: 'owner@example.test', periodDays: 0),
+        throwsArgumentError);
+    await expectLater(coordinator.scan(verifiedEmail: 'owner@example.test', periodDays: 366),
+        throwsArgumentError);
+  });
+
+  test('a previously kept alias is not reintroduced as a new canonical account', () async {
+    final repository = InMemoryAccountFindingRepository([
+      AccountFinding(serviceName: 'mail.example.test', primaryDomain: 'mail.example.test',
+        category: 'Dominio/servizio - da verificare', confidence: 0.15,
+        evidence: const [], status: FindingStatus.kept),
+    ]);
+    final scanner = FakeGmailSenderMetadataScanner(const GmailSenderScanBatch(
+      scannedMessageCount: 1,
+      senderDomains: [GmailSenderDomainAggregate(domain: 'example.test', messageCount: 1)],
+    ));
+    final coordinator = GmailScanCoordinator(scanner: scanner, classifier: classifier, repository: repository);
+    final result = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    expect(result.newFindingsCount, 0);
+    expect(result.decisionFindings, isEmpty);
+    expect((await repository.getAll()).single.primaryDomain, 'mail.example.test');
+    expect((await repository.getAll()).single.status, FindingStatus.kept);
+    expect((await repository.getAll()).single.evidence, isNotEmpty);
+  });
+
   test('requests bounded metadata and preserves both catalog and unknown domains', () async {
     final scanner = FakeGmailSenderMetadataScanner(
       GmailSenderScanBatch(
@@ -206,6 +267,8 @@ void main() {
     );
 
     final first = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    expect(first.decisionFindings, hasLength(1));
+    await repository.updateStatus((await repository.getAll()).single, FindingStatus.kept);
     scanner.batch = const GmailSenderScanBatch(
       scannedMessageCount: 1,
       senderDomains: [],
@@ -214,7 +277,12 @@ void main() {
       ],
     );
     final second = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    expect(second.matchedFindings.single.status, FindingStatus.kept);
+    expect(second.decisionFindings, isEmpty);
+    await repository.updateStatus((await repository.getAll()).single, FindingStatus.removalPending);
     final third = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    expect(third.matchedFindings.single.status, FindingStatus.removalPending);
+    expect(third.decisionFindings, isEmpty);
     final stored = await repository.getAll();
 
     expect(first.newFindingsCount, 1);

@@ -125,3 +125,12 @@ Questa sezione è una roadmap approvata; non implica che i connettori siano già
 - Non è implementata alcuna cancellazione automatica di account.
 - Una ricerca pubblica che utilizzi indirizzi email o altri identificatori personali richiede un flusso separato con informativa sul provider destinatario, consenso specifico e scelta esplicita dell'identificatore. Non deve essere aggiunta alla ricerca per nome/dominio.
 - L'importazione automatica di app collegate a Google, la consultazione automatica di breach e la ricerca cross-web tramite provider API restano connettori futuri e richiedono verifica tecnica, contrattuale e privacy prima dell'attivazione.
+
+
+## 10. Primo prototipo di pulizia multi-fonte
+
+- Gmail Android: campioni da 25, 100 o 500 messaggi degli ultimi 365 giorni; predefinito 500. Il nuovo campione è ancora basato sui messaggi più recenti, non è una scansione incrementale dell’intero archivio. Il contatore avanza per batch elaborato e i limiti di quota sono comunicati senza dichiarare una scansione completa.
+- Cronologia: importazione esplicita di `BrowserHistory.json` (Google Takeout) o TXT con un URL HTTP(S) per riga. Limiti: 5 MB, 10.000 record e 1.000 domini/servizi. Solo host e provenienza sono conservati: nessun percorso, query, titolo, credenziale o chiamata ai siti visitati.
+- Web: dopo verifica dell'identità, apertura volontaria della ricerca esatta dell'indirizzo su Google, previo avviso della condivisione. Inserimento manuale degli URL pubblici pertinenti dopo verifica da parte dell'utente; la app non recupera e non valida automaticamente l'elenco dei risultati. Nessuna enumerazione di login o reset password.
+- Inventario: merge locale per dominio canonico di catalogo o host valido, evidenze di fonte distinte e decisioni utente conservate. La presenza di un dominio non dimostra l’esistenza di un account. Esclusione e dichiarazione di eliminazione sono stati separati; quest’ultima richiede una conferma esplicita e non attesta la cancellazione lato servizio.
+- Limiti prima del rilascio: verificare Android reale e quote Gmail, browser persistence Web, OAuth Windows/Web, import su ogni piattaforma, isolamento dei profili (l’inventario corrente è unico per installazione), scansione incrementale, catalogo di procedure ufficiali e cancellazione locale. Nessuna promessa di coverage completa.

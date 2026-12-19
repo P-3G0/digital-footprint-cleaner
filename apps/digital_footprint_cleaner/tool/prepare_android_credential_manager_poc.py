@@ -19,7 +19,7 @@ DEPENDENCIES = (
     "com.google.android.libraries.identity.googleid:googleid:1.2.1",
     "com.google.android.gms:play-services-auth:22.0.0",
 )
-TEST_DEPENDENCIES = ("junit:junit:4.13.2",)
+TEST_DEPENDENCIES = ("junit:junit:4.13.2", "org.json:json:20240303")
 
 
 def fail(message: str) -> None:

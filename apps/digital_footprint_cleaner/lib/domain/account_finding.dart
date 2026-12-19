@@ -2,6 +2,13 @@ enum FindingStatus {
   needsReview,
   confirmed,
   dismissed,
+  deletionConfirmed,
+  kept,
+  removalPending;
+
+  /// Legacy confirmed records meant 'recognized', not 'keep'. They still
+  /// require an explicit keep/remove decision after upgrading.
+  bool get requiresDecision => this == FindingStatus.needsReview || this == FindingStatus.confirmed;
 }
 
 enum EvidenceType {
@@ -9,6 +16,8 @@ enum EvidenceType {
   linkDomain,
   messagePattern,
   manual,
+  browserHistory,
+  publicWeb,
 }
 
 enum MessageSemanticCategory {

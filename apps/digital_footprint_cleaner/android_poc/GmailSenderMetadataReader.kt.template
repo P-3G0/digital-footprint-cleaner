@@ -152,12 +152,12 @@ internal class GmailSenderMetadataReader(
         )
     }
 
-    private fun getMetadataBatch(ids: List<String>, accessToken: String): List<JSONObject> {
-        val results = mutableListOf<JSONObject>()
+    private fun getMetadataBatch(ids: List<String>, accessToken: String): Sequence<JSONObject> = sequence {
+        // Yield successful batches immediately; do not retain a whole page of raw email.
         // Deliberately serialize small batches (one HTTP request in flight).
         // Gmail counts each inner request against quota and can throttle bursts.
         val batches = ids.chunked(BATCH_SIZE)
-        batches.forEachIndexed { batchIndex, chunk ->
+        for ((batchIndex, chunk) in batches.withIndex()) {
             var attempt = 0
             while (true) {
                 var retryDelayMillis: Long? = null
@@ -249,11 +249,8 @@ internal class GmailSenderMetadataReader(
                                 throw GmailMetadataRequestException("message_metadata", null)
                             }
                         }
-                        if (retryDelayMillis == null) {
-                            chunk.indices.forEach { index ->
-                                results += parsed[index]
-                                    ?: throw GmailMetadataRequestException("message_metadata", null)
-                            }
+                        if (retryDelayMillis == null && chunk.indices.any { it !in parsed }) {
+                            throw GmailMetadataRequestException("message_metadata", null)
                         }
                     }
                 } catch (error: GmailMetadataRequestException) {
@@ -268,7 +265,11 @@ internal class GmailSenderMetadataReader(
                     connection.disconnect()
                 }
 
-                if (retryDelayMillis == null) break
+                if (retryDelayMillis == null) {
+                    // The connection is already closed before yielding a message.
+                    for (index in chunk.indices) yield(parsed.getValue(index))
+                    break
+                }
                 // Runs on the dedicated Gmail worker thread, never the UI thread.
                 try {
                     Thread.sleep(retryDelayMillis)
@@ -290,7 +291,6 @@ internal class GmailSenderMetadataReader(
                 }
             }
         }
-        return results
     }
 
     private fun isRetryable(status: Int, reason: String?): Boolean =
@@ -337,8 +337,7 @@ internal class GmailSenderMetadataReader(
             }
         }
 
-        val encodedParts = mutableListOf<Pair<String, String>>()
-        collectTextPartsBounded(payload, encodedParts)
+        val encodedParts = GmailMimeTextPartCollector.collect(payload)
         val decodedParts = encodedParts.mapNotNull { (_, encoded) ->
             if (encoded.isBlank() || encoded.length > MAX_ENCODED_BODY_CHARS) return@mapNotNull null
             try {
@@ -353,35 +352,25 @@ internal class GmailSenderMetadataReader(
         return GmailMessageSemanticAnalyzer.analyze(subject, decodedParts)
     }
 
-    private fun collectTextPartsBounded(
-        part: JSONObject,
-        output: MutableList<Pair<String, String>>,
-    ) {
-        if (output.size >= MAX_SEMANTIC_BODY_PARTS) return
-        val mime = part.optString("mimeType").lowercase(Locale.ROOT)
-        if (mime == "text/plain" || mime == "text/html") {
-            val data = part.optJSONObject("body")?.optString("data").orEmpty()
-            if (data.isNotBlank() && data.length <= MAX_ENCODED_BODY_CHARS) {
-                output.add(mime to data)
-            }
-        }
-        val children = part.optJSONArray("parts") ?: return
-        for (i in 0 until children.length()) {
-            if (output.size >= MAX_SEMANTIC_BODY_PARTS) break
-            val child = children.optJSONObject(i) ?: continue
-            collectTextPartsBounded(child, output)
-        }
-    }
-
     private fun extractLinkDomains(message: JSONObject): Set<String> {
         val found = linkedSetOf<String>()
         val payload = message.optJSONObject("payload") ?: return found
         val parts = mutableListOf<Pair<String, String>>()
-        collectTextParts(payload, parts)
+        parts.addAll(GmailMimeTextPartCollector.collect(payload))
+        var remainingChars = MAX_LINK_SCAN_CHARS
         for ((mime, encoded) in parts) {
+            if (remainingChars <= 0) break
             if (encoded.isBlank() || encoded.length > MAX_ENCODED_BODY_CHARS) continue
-            val body = try { String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8) }
-                catch (_: IllegalArgumentException) { continue }
+            val decoded = try {
+                String(
+                    Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
+                    Charsets.UTF_8,
+                )
+            } catch (_: IllegalArgumentException) {
+                continue
+            }
+            val body = decoded.take(remainingChars)
+            remainingChars -= body.length
             val normalizedBody = body.replace("&amp;", "&")
             val candidates = if (mime == "text/html") {
                 HTML_HREF_REGEX.findAll(normalizedBody).map { it.groupValues[1] }
@@ -402,19 +391,6 @@ internal class GmailSenderMetadataReader(
             }
         }
         return found
-    }
-
-    private fun collectTextParts(part: JSONObject, output: MutableList<Pair<String, String>>) {
-        val mime = part.optString("mimeType").lowercase(Locale.ROOT)
-        if (mime == "text/plain" || mime == "text/html") {
-            val data = part.optJSONObject("body")?.optString("data").orEmpty()
-            if (data.isNotBlank()) output.add(mime to data)
-        }
-        val children = part.optJSONArray("parts") ?: return
-        for (i in 0 until children.length()) {
-            val child = children.optJSONObject(i) ?: continue
-            collectTextParts(child, output)
-        }
     }
 
     private fun isTrackingDomain(domain: String): Boolean =
@@ -475,12 +451,7 @@ internal class GmailSenderMetadataReader(
                     (status == HttpURLConnection.HTTP_FORBIDDEN &&
                         rawReason != null && rawReason in RETRYABLE_ERROR_REASONS)
                 if (retryable && attempt < MAX_RETRY_ATTEMPTS) {
-                    val retryAfter = connection.getHeaderField("Retry-After")
-                        ?.trim()
-                        ?.toLongOrNull()
-                        ?.coerceAtLeast(0L)
-                    retryDelayMillis = retryAfter?.times(1000L)
-                        ?: (INITIAL_BACKOFF_MILLIS * (1L shl attempt))
+                    retryDelayMillis = retryDelay(connection.getHeaderField("Retry-After"), attempt)
                 } else {
                     throw GmailMetadataRequestException(stage, status, safeReason)
                 }
@@ -515,9 +486,9 @@ internal class GmailSenderMetadataReader(
     private companion object {
         const val DAY_MILLIS = 24L * 60L * 60L * 1000L
         const val HTTP_TOO_MANY_REQUESTS = 429
-        const val BATCH_SIZE = 3
+        const val BATCH_SIZE = 1
         const val MAX_IN_FLIGHT_BATCHES = 1
-        const val BATCH_INTERVAL_MILLIS = 350L
+        const val BATCH_INTERVAL_MILLIS = 1000L
         const val BATCH_URL = "https://www.googleapis.com/batch/gmail/v1"
         const val MAX_RETRY_ATTEMPTS = 5
         const val INITIAL_BACKOFF_MILLIS = 2000L
@@ -525,6 +496,7 @@ internal class GmailSenderMetadataReader(
         const val MAX_ENCODED_BODY_CHARS = 700000
         const val MAX_SEMANTIC_BODY_PARTS = 12
         const val MAX_SEMANTIC_PART_CHARS = 120000
+        const val MAX_LINK_SCAN_CHARS = 120000
         val URL_REGEX = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
         val HTML_HREF_REGEX = Regex("""(?is)href\s*=\s*["'](https?://[^"']+)["']""")
         val REDIRECT_QUERY_KEYS = setOf("url", "u", "target", "redirect", "dest", "destination", "continue", "link")
@@ -546,6 +518,43 @@ internal class GmailSenderMetadataReader(
             "accessNotConfigured",
             "backendError",
         )
+    }
+}
+
+/**
+ * Bounded MIME text-part traversal shared by semantic and link analysis.
+ * Only plain-text and HTML parts are returned; attachments are ignored.
+ */
+internal object GmailMimeTextPartCollector {
+    private const val MAX_PARTS = 12
+    private const val MAX_ENCODED_PART_CHARS = 700000
+    private const val MAX_NESTING_DEPTH = 20
+
+    fun collect(payload: JSONObject): List<Pair<String, String>> {
+        val output = mutableListOf<Pair<String, String>>()
+        visit(payload, output, 0)
+        return output
+    }
+
+    private fun visit(
+        part: JSONObject,
+        output: MutableList<Pair<String, String>>,
+        depth: Int,
+    ) {
+        if (output.size >= MAX_PARTS || depth >= MAX_NESTING_DEPTH) return
+        val mime = part.optString("mimeType").lowercase(Locale.ROOT)
+        if (mime == "text/plain" || mime == "text/html") {
+            val data = part.optJSONObject("body")?.optString("data").orEmpty()
+            if (data.isNotBlank() && data.length <= MAX_ENCODED_PART_CHARS) {
+                output.add(mime to data)
+            }
+        }
+        val children = part.optJSONArray("parts") ?: return
+        for (index in 0 until children.length()) {
+            if (output.size >= MAX_PARTS) break
+            val child = children.optJSONObject(index) ?: continue
+            visit(child, output, depth + 1)
+        }
     }
 }
 
