@@ -23,12 +23,4 @@ void main() {
     expect(service.isInfrastructure, isTrue);
     expect(service.summary, contains('Non è automaticamente'));
   });
-  test('deletion draft rejects headers and multiple recipients', () {
-    expect(isSingleDeletionContact('privacy@example.org'), isTrue);
-    for (final bad in ['', 'a@example.org,b@example.org',
-      'a@example.org?bcc=b@example.org', 'a@example.org\nb@example.org',
-      'a@example.org; b@example.org', 'mailto:a@example.org']) {
-      expect(isSingleDeletionContact(bad), isFalse, reason: bad);
-    }
-  });
 }

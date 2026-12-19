@@ -55,7 +55,13 @@ Future<void> _probe() async {
   final stored = await _stage('read inserted finding', repository.getAll);
   final inserted = stored.singleWhere((item) => item.primaryDomain == domain);
   await _stage('persist user decision', () => repository.updateStatus(
-        inserted, FindingStatus.deletionConfirmed,
+        inserted, FindingStatus.kept,
+      ));
+  await _stage('persist pending removal', () => repository.add(
+        AccountFinding(serviceName: 'Synthetic removal probe',
+          primaryDomain: 'pending-$domain', category: 'Integration test',
+          confidence: 0.5, evidence: const [],
+          status: FindingStatus.removalPending),
       ));
   await _stage('close database', first.close);
 
@@ -67,7 +73,8 @@ Future<void> _probe() async {
   final finding = recovered.singleWhere((item) => item.primaryDomain == domain);
   _require(finding.serviceName == 'Synthetic Android persistence probe', 'Name not persisted');
   _require(finding.confidence == 0.95, 'Confidence not persisted');
-  _require(finding.status == FindingStatus.deletionConfirmed, 'Decision not persisted');
+  _require(finding.status == FindingStatus.kept, 'Keep decision not persisted');
+  _require(recovered.singleWhere((item) => item.primaryDomain == 'pending-$domain').status == FindingStatus.removalPending, 'Pending removal not persisted');
   _require(finding.evidence.length == 2, 'Evidence count not persisted');
   _require(
     finding.evidence.map((item) => item.type).toSet().containsAll([

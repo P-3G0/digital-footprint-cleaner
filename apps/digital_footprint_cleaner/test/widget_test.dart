@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show Key;
 import 'package:flutter/material.dart' show ChoiceChip, MaterialApp, Scaffold, Scrollable;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:url_launcher/url_launcher.dart' show LaunchMode;
 
 Future<void> _enterApp(WidgetTester tester, AccountFindingRepository repository) async {
   await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
@@ -18,172 +19,138 @@ Future<void> _enterApp(WidgetTester tester, AccountFindingRepository repository)
 }
 
 void main() {
-  testWidgets('shows dashboard and navigation destinations',
+  testWidgets('mobile dashboard metrics actually navigate to the correct filters',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await _enterApp(tester, createDemoAccountFindingRepository());
-
-    expect(find.text('Panoramica'), findsNWidgets(2));
-    expect(find.text('Servizi individuati'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Continua'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(find.text('Panoramica'), findsOneWidget);
+    final tile = find.text('Da eliminare');
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
     await tester.pumpAndSettle();
-    expect(find.text('Continua'), findsOneWidget);
-
-    await tester.tap(find.text('Scansione'));
+    final pending = find.widgetWithText(ChoiceChip, 'Da eliminare');
+    expect(tester.widget<ChoiceChip>(pending).selected, isTrue);
+    expect(find.text('Spotify'), findsNothing);
+    await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
-
+    await tester.tap(find.byKey(const Key('dashboard-open-accounts')));
+    await tester.pumpAndSettle();
+    final review = find.widgetWithText(ChoiceChip, 'Da decidere');
+    expect(tester.widget<ChoiceChip>(review).selected, isTrue);
+    expect(find.text('Spotify'), findsOneWidget);
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dashboard-open-scan')));
+    await tester.pumpAndSettle();
     expect(find.text('Verifica identità Google'), findsOneWidget);
     expect(find.byKey(const Key('google-mailbox-email-field')), findsOneWidget);
-    expect(find.byKey(const Key('google-identity-verify-button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('allows reviewing and changing account finding decisions',
+  testWidgets('MANTIENI persists and hides the item, with an explicit undo path',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 1920);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await _enterApp(tester, createDemoAccountFindingRepository());
-
-    await tester.tap(find.text('Account').last);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Servizi individuati'), findsOneWidget);
-    expect(find.text('Spotify'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Dropbox'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Dropbox'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Spotify'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-
-    final confirmButton = find.text('È un mio account').first;
-    await tester.ensureVisible(confirmButton);
-    await tester.tap(confirmButton);
-    await tester.pumpAndSettle();
-    expect(find.text('Mio account'), findsOneWidget);
-
-    final undoButton = find.text('Rimetti da verificare').first;
-    await tester.ensureVisible(undoButton);
-    await tester.tap(undoButton);
-    await tester.pumpAndSettle();
-    expect(find.text('Da verificare'), findsWidgets);
-
-    final dismissButton = find.text('Non mi riguarda').last;
-    await tester.ensureVisible(dismissButton);
-    await tester.tap(dismissButton);
-    await tester.pumpAndSettle();
-    expect(find.text('Non pertinente'), findsOneWidget);
-
-    // Torna in cima prima di cambiare filtro: i chip appartengono
-    // all'intestazione della lista e non vanno cercati tramite scroll
-    // quando la vista è già filtrata su un singolo risultato.
-    await tester.drag(
-      find.byType(Scrollable).first,
-      const Offset(0, 1200),
-    );
-    await tester.pumpAndSettle();
-
-    final reviewFilter =
-        find.widgetWithText(ChoiceChip, 'Da verificare');
-    await tester.tap(reviewFilter);
-    await tester.pumpAndSettle();
-    expect(tester.widget<ChoiceChip>(reviewFilter).selected, isTrue);
-    expect(find.text('Spotify'), findsOneWidget);
-    expect(find.text('Dropbox'), findsNothing);
-
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Non pertinenti'));
-    await tester.pumpAndSettle();
-    expect(find.text('Dropbox'), findsOneWidget);
-    expect(find.text('Spotify'), findsNothing);
-
-    await tester.ensureVisible(
-      find.byKey(const Key('account-search-field')),
-    );
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('account-search-field')),
-      'dominio-che-non-esiste.test',
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Nessun servizio corrisponde ai filtri selezionati.'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('reviews findings through the persistent Drift repository',
-      (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1080, 1920);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final database = AppDatabase(NativeDatabase.memory());
-    addTearDown(database.close);
-    final repository = DriftAccountFindingRepository(database);
-
-    await repository.add(
-      AccountFinding(
-        serviceName: 'Spotify',
-        primaryDomain: 'spotify.com',
-        category: 'Streaming',
-        confidence: 0.8,
-        evidence: const [
-          AccountEvidence(
-            type: EvidenceType.senderDomain,
-            description: 'Mittente corrispondente',
-            observedValue: 'spotify.com',
-          ),
-        ],
-      ),
-    );
-
+    final repository = createDemoAccountFindingRepository();
+    final spotify = (await repository.getAll()).firstWhere((f) => f.primaryDomain == 'spotify.com');
+    final dropbox = (await repository.getAll()).firstWhere((f) => f.primaryDomain == 'dropbox.com');
+    // Previous "confirmed" means recognized, not deliberately kept.
+    await repository.updateStatus(spotify, FindingStatus.confirmed);
     await _enterApp(tester, repository);
     await tester.tap(find.text('Account').last);
     await tester.pumpAndSettle();
-
     expect(find.text('Spotify'), findsOneWidget);
-    final confirmButton = find.text('È un mio account');
-    await tester.ensureVisible(confirmButton);
-    await tester.tap(confirmButton);
+    expect(find.text('Riconosciuto · da decidere'), findsOneWidget);
+    final keep = find.byKey(Key('keep-${spotify.id}'));
+    await tester.ensureVisible(keep);
+    await tester.tap(keep);
     await tester.pumpAndSettle();
+    expect((await repository.getAll()).firstWhere((f) => f.id == spotify.id).status, FindingStatus.kept);
+    expect(find.text('Spotify'), findsNothing);
+    expect(find.text('Dropbox'), findsOneWidget);
 
-    final storedFindings = await repository.getAll();
-    expect(storedFindings, hasLength(1));
-    expect(storedFindings.single.status, FindingStatus.confirmed);
-    expect(storedFindings.single.evidence, hasLength(1));
-    final directRoute = find.byKey(const Key('open-provider-removal-route'));
-    await tester.ensureVisible(directRoute);
-    expect(directRoute, findsOneWidget);
-    expect(find.text('Apri procedura di eliminazione account'), findsOneWidget);
-    expect((await repository.getAll()).single.status, FindingStatus.confirmed);
-
-    final deletion = find.byKey(const Key('request-account-deletion'));
-    await tester.ensureVisible(deletion);
-    await tester.tap(deletion);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Mantenuti'));
     await tester.pumpAndSettle();
-    expect(find.text('Richiesta a Spotify'), findsOneWidget);
-    expect(find.byKey(const Key('deletion-request-recipient')), findsOneWidget);
-    await tester.tap(find.text('Apri bozza email'));
+    expect(find.text('Spotify'), findsOneWidget);
+    expect(find.text('Dropbox'), findsNothing);
+    await tester.tap(find.text('Rimetti da decidere'));
     await tester.pumpAndSettle();
-    expect(find.text('Inserisci un solo indirizzo email valido del servizio.'), findsOneWidget);
-    await tester.tap(find.text('Chiudi'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Da decidere'));
     await tester.pumpAndSettle();
-    expect((await repository.getAll()).single.status, FindingStatus.confirmed);
-
+    expect(find.text('Spotify'), findsOneWidget);
+    final dismiss = find.text('Non è un mio account').last;
+    await tester.ensureVisible(dismiss);
+    await tester.tap(dismiss);
+    await tester.pumpAndSettle();
+    expect((await repository.getAll()).firstWhere((f) => f.id == dropbox.id).status, FindingStatus.dismissed);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Non pertinenti'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dropbox'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('account-search-field')), 'nessun-dominio.test');
+    await tester.pumpAndSettle();
+    expect(find.text('Nessun servizio corrisponde alla ricerca.'), findsOneWidget);
   });
 
+  testWidgets('ELIMINA launches the provider and never reports removal just for opening a link',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DriftAccountFindingRepository(database);
+    await repository.add(AccountFinding(
+      serviceName: 'Spotify', primaryDomain: 'spotify.com', category: 'Streaming',
+      confidence: 0.8, evidence: const [],
+    ));
+    final urls = <Uri>[];
+    final modes = <LaunchMode>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AccountsPage(
+      repository: repository,
+      linkLauncher: (uri, mode) async {
+        urls.add(uri);
+        modes.add(mode);
+        return mode == LaunchMode.platformDefault;
+      },
+    ))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ELIMINA'));
+    await tester.pumpAndSettle();
+    expect(find.text('Elimina Spotify'), findsOneWidget);
+    expect((await repository.getAll()).single.status, FindingStatus.removalPending);
+    final directRoute = find.byKey(const Key('open-provider-removal-route'));
+    await tester.ensureVisible(directRoute);
+    await tester.tap(directRoute);
+    await tester.pumpAndSettle();
+    expect(urls.map((uri) => uri.toString()).toList(), [
+      'https://www.spotify.com/account/close/',
+      'https://www.spotify.com/account/close/',
+    ]);
+    expect(modes, [LaunchMode.externalApplication, LaunchMode.platformDefault]);
+    expect(find.text('Pagina aperta. Completa la procedura sul sito, poi torna qui.'), findsOneWidget);
+    expect((await repository.getAll()).single.status, FindingStatus.removalPending);
+    expect(find.byKey(const Key('request-account-deletion')), findsNothing);
+    await tester.tap(find.text('Completerò dopo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Completa eliminazione'), findsOneWidget);
+    await tester.tap(find.text('Completa eliminazione'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ho eliminato l’account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confermo la rimozione'));
+    await tester.pumpAndSettle();
+    expect((await repository.getAll()).single.status, FindingStatus.deletionConfirmed);
+    expect(find.text('Spotify'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Rimossi (dich.)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Spotify'), findsOneWidget);
+  });
 
   testWidgets('shows verified Google identity without granting Gmail access',
       (WidgetTester tester) async {

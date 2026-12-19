@@ -67,10 +67,3 @@ class ServicePresentation {
         isInfrastructure: infrastructure);
   }
 }
-
-/// Strict single recipient; rejects lists, mailto headers and CR/LF injection.
-bool isSingleDeletionContact(String address) =>
-    address.length <= 254 &&
-    RegExp(r'^[A-Za-z0-9][A-Za-z0-9._+-]*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$')
-        .hasMatch(address) &&
-    !address.contains('..');

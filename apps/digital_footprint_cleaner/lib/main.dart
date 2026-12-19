@@ -262,7 +262,7 @@ class _HomeShellState extends State<HomeShell> {
       DashboardPage(
         key: UniqueKey(),
         repository: widget.repository,
-        onOpenAccounts: () => _selectPage(1),
+        onOpenAccounts: (filter) => _selectPage(1, filter: filter),
         onOpenScan: () => _selectPage(2),
       ),
       AccountsPage(repository: widget.repository),
@@ -314,7 +314,7 @@ class _HomeShellState extends State<HomeShell> {
     ];
   }
 
-  void _selectPage(int index) {
+  void _selectPage(int index, {FindingStatus? filter = FindingStatus.needsReview}) {
     if (index == _selectedIndex) return;
     setState(() {
       // Preserve the ScanPage while refreshing local summaries on navigation.
@@ -322,11 +322,11 @@ class _HomeShellState extends State<HomeShell> {
         _pages[0] = DashboardPage(
           key: UniqueKey(),
           repository: widget.repository,
-          onOpenAccounts: () => _selectPage(1),
+          onOpenAccounts: (filter) => _selectPage(1, filter: filter),
           onOpenScan: () => _selectPage(2),
         );
       } else if (index == 1) {
-        _pages[1] = AccountsPage(key: UniqueKey(), repository: widget.repository);
+        _pages[1] = AccountsPage(key: UniqueKey(), repository: widget.repository, initialFilter: filter);
       }
       _selectedIndex = index;
     });
@@ -424,7 +424,7 @@ class DashboardPage extends StatefulWidget {
   });
 
   final AccountFindingRepository repository;
-  final VoidCallback onOpenAccounts;
+  final ValueChanged<FindingStatus?> onOpenAccounts;
   final VoidCallback onOpenScan;
 
   @override
@@ -446,110 +446,64 @@ class _DashboardPageState extends State<DashboardPage> {
       future: _findingsFuture,
       builder: (context, snapshot) {
         final findings = snapshot.data ?? const <AccountFinding>[];
-        final review = findings.where((f) => f.status == FindingStatus.needsReview).length;
-        final confirmed = findings.where((f) => f.status == FindingStatus.confirmed).length;
+        final review = findings.where((f) => f.status.requiresDecision).length;
+        final kept = findings.where((f) => f.status == FindingStatus.kept).length;
+        final pending = findings.where((f) => f.status == FindingStatus.removalPending).length;
         final excluded = findings.where((f) => f.status == FindingStatus.dismissed).length;
         final removed = findings.where((f) => f.status == FindingStatus.deletionConfirmed).length;
         final loading = snapshot.connectionState == ConnectionState.waiting;
+        String count(int value) => loading ? '…' : '$value';
         return ListView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(16),
           children: [
-            Text(
-              'La tua impronta digitale, sotto controllo.',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
+            Text('La tua pulizia digitale', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
-            Text(
-              'Qui trovi lo stato delle verifiche e puoi riprendere da dove eri rimasto.',
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 20),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                MetricCard(
-                  title: 'Servizi individuati',
-                  value: loading ? '…' : '${findings.length}',
-                  icon: Icons.language,
-                  iconColor: _DfcPalette.cyan,
-                  note: 'Indizi raccolti dalle fonti collegate',
-                ),
-                MetricCard(
-                  title: 'Da verificare',
-                  value: loading ? '…' : '$review',
-                  icon: Icons.fact_check_outlined,
-                  iconColor: _DfcPalette.magenta,
-                  note: 'Richiedono una tua decisione',
-                ),
-                MetricCard(
-                  title: 'Miei account',
-                  value: loading ? '…' : '$confirmed',
-                  icon: Icons.verified_outlined,
-                  iconColor: _DfcPalette.blue,
-                  note: '$excluded non pertinenti · $removed rimozioni dichiarate',
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Continua', style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    const Text(
-                      '1. Scansiona Gmail o importa la cronologia.\n'
-                      '2. Riconosci i tuoi account dai risultati.\n'
-                      '3. Richiedi la rimozione dei servizi che non usi più.',
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.icon(
-                          key: const Key('dashboard-open-accounts'),
-                          onPressed: widget.onOpenAccounts,
-                          icon: const Icon(Icons.language),
-                          label: const Text('Gestisci servizi trovati'),
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('dashboard-open-scan'),
-                          onPressed: widget.onOpenScan,
-                          icon: const Icon(Icons.manage_search),
-                          label: const Text('Cerca i miei account'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            Text('${findings.length} servizi individuati · tocca un riepilogo per gestirli.'),
             const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.privacy_tip_outlined, color: _DfcPalette.cyan),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Privacy: durante la scansione l’app legge localmente mittenti e link nei messaggi '
-                        'per individuare servizi. Testi, URL completi e token non vengono inviati al backend. '
-                        'La scansione non rimuove account dai servizi esterni.',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            SizedBox(width: double.infinity, child: FilledButton.icon(
+              key: const Key('dashboard-open-accounts'),
+              onPressed: () => widget.onOpenAccounts(FindingStatus.needsReview),
+              icon: const Icon(Icons.fact_check_outlined),
+              label: Text('Rivedi ${count(review)} servizi da decidere'),
+            )),
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              key: const Key('dashboard-open-scan'),
+              onPressed: widget.onOpenScan,
+              icon: const Icon(Icons.manage_search),
+              label: const Text('Nuova scansione'),
+            )),
+            const SizedBox(height: 18),
+            LayoutBuilder(builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 660 ? 3 : 2;
+              final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
+              return Wrap(spacing: 10, runSpacing: 10, children: [
+                MetricCard(width: width, title: 'Da decidere', value: count(review),
+                    icon: Icons.fact_check_outlined, iconColor: _DfcPalette.magenta,
+                    onTap: () => widget.onOpenAccounts(FindingStatus.needsReview)),
+                MetricCard(width: width, title: 'Mantenuti', value: count(kept),
+                    icon: Icons.bookmark_added_outlined, iconColor: _DfcPalette.cyan,
+                    onTap: () => widget.onOpenAccounts(FindingStatus.kept)),
+                MetricCard(width: width, title: 'Da eliminare', value: count(pending),
+                    icon: Icons.delete_outline, iconColor: _DfcPalette.magenta,
+                    onTap: () => widget.onOpenAccounts(FindingStatus.removalPending)),
+                MetricCard(width: width, title: 'Rimossi (dich.)', value: count(removed),
+                    icon: Icons.task_alt, iconColor: _DfcPalette.cyan,
+                    onTap: () => widget.onOpenAccounts(FindingStatus.deletionConfirmed)),
+                MetricCard(width: width, title: 'Non pertinenti', value: count(excluded),
+                    icon: Icons.remove_circle_outline, iconColor: _DfcPalette.paleLavender,
+                    onTap: () => widget.onOpenAccounts(FindingStatus.dismissed)),
+                MetricCard(width: width, title: 'Tutti i servizi', value: count(findings.length),
+                    icon: Icons.language, iconColor: _DfcPalette.blue,
+                    onTap: () => widget.onOpenAccounts(null)),
+              ]);
+            }),
+            const SizedBox(height: 16),
+            const Card(child: Padding(padding: EdgeInsets.all(14), child: Text(
+              'MANTIENI: non ti verrà riproposto nelle nuove verifiche. '
+              'ELIMINA: apre il percorso di chiusura del servizio. '
+              'La rimozione non viene dichiarata completata finché non la confermi.',
+            ))),
             if (snapshot.hasError)
               const Padding(
                 padding: EdgeInsets.only(top: 12),
@@ -564,56 +518,59 @@ class _DashboardPageState extends State<DashboardPage> {
 
 class MetricCard extends StatelessWidget {
   const MetricCard({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.iconColor,
-    required this.note,
-    super.key,
+    required this.width, required this.title, required this.value,
+    required this.icon, required this.iconColor, required this.onTap, super.key,
   });
-
+  final double width;
   final String title;
   final String value;
   final IconData icon;
   final Color iconColor;
-  final String note;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 260,
-      child: Card(
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 28, color: iconColor),
-              const SizedBox(height: 14),
-              Text(value,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      )),
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Text(note, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, size: 22, color: iconColor),
+              const Spacer(),
+              const Icon(Icons.chevron_right, size: 18),
+            ]),
+            const SizedBox(height: 6),
+            Text(value, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
+            Text(title, style: Theme.of(context).textTheme.bodyMedium),
+          ]),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
+
+typedef ExternalLinkLauncher = Future<bool> Function(Uri uri, LaunchMode mode);
+
+Future<bool> _defaultExternalLinkLauncher(Uri uri, LaunchMode mode) =>
+    launchUrl(uri, mode: mode);
+
 
 class AccountsPage extends StatefulWidget {
   const AccountsPage({
     required this.repository,
     this.scanResult,
+    this.initialFilter = FindingStatus.needsReview,
+    this.linkLauncher = _defaultExternalLinkLauncher,
     super.key,
   });
-
   final AccountFindingRepository repository;
   final GmailScanResult? scanResult;
+  final FindingStatus? initialFilter;
+  final ExternalLinkLauncher linkLauncher;
 
   @override
   State<AccountsPage> createState() => _AccountsPageState();
@@ -621,14 +578,16 @@ class AccountsPage extends StatefulWidget {
 
 class _AccountsPageState extends State<AccountsPage> {
   String _searchQuery = '';
-  FindingStatus? _statusFilter;
+  late FindingStatus? _statusFilter;
   List<AccountFinding> _findings = [];
   bool _isLoading = true;
+  bool _saving = false;
   String? _loadError;
 
   @override
   void initState() {
     super.initState();
+    _statusFilter = widget.initialFilter;
     _loadFindings();
   }
 
@@ -650,158 +609,133 @@ class _AccountsPageState extends State<AccountsPage> {
     }
   }
 
-  Future<void> _updateStatus(AccountFinding finding, FindingStatus status) async {
+  Future<bool> _updateStatus(AccountFinding finding, FindingStatus status) async {
+    if (_saving) return false;
+    setState(() { _saving = true; _loadError = null; });
     try {
       await widget.repository.updateStatus(finding, status);
       await _loadFindings();
+      return true;
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _loadError = 'Impossibile aggiornare la decisione.');
+      if (mounted) {
+        setState(() => _loadError = 'Impossibile salvare la decisione. Riprova.');
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Decisione non salvata. Riprova.')));
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _keep(AccountFinding finding) async {
+    if (await _updateStatus(finding, FindingStatus.kept) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Account mantenuto. Non verrà riproposto nelle nuove verifiche.')));
+    }
+  }
+
+  Future<void> _startRemoval(AccountFinding finding) async {
+    if (_saving) return;
+    if (finding.status != FindingStatus.removalPending) {
+      if (!await _updateStatus(finding, FindingStatus.removalPending) || !mounted) return;
+      setState(() => _statusFilter = FindingStatus.removalPending);
+    }
+    if (!mounted) return;
+    final removed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _AccountRemovalDialog(
+        finding: finding, launcher: widget.linkLauncher,
+      ),
+    );
+    if (removed == true && mounted) {
+      await _updateStatus(finding, FindingStatus.deletionConfirmed);
+    }
+  }
+
+  bool _matchesFilter(AccountFinding finding) {
+    if (_statusFilter == null) return true;
+    if (_statusFilter == FindingStatus.needsReview) return finding.status.requiresDecision;
+    return finding.status == _statusFilter;
   }
 
   @override
   Widget build(BuildContext context) {
-    final visibleFindings = _findings.asMap().entries.where((entry) {
-      final finding = entry.value;
-      final matchesStatus =
-          _statusFilter == null || finding.status == _statusFilter;
-      final query = _searchQuery.trim().toLowerCase();
-      final matchesQuery = query.isEmpty ||
+    final query = _searchQuery.trim().toLowerCase();
+    final visibleFindings = _findings.where((finding) =>
+        _matchesFilter(finding) && (query.isEmpty ||
           ServicePresentation.of(finding).name.toLowerCase().contains(query) ||
           finding.serviceName.toLowerCase().contains(query) ||
-          finding.primaryDomain.toLowerCase().contains(query);
-      return matchesStatus && matchesQuery;
-    }).toList();
-
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
+          finding.primaryDomain.toLowerCase().contains(query))).toList();
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+    final reviewCount = _findings.where((f) => f.status.requiresDecision).length;
+    final pendingCount = _findings.where((f) => f.status == FindingStatus.removalPending).length;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(14),
       children: [
         Text('Servizi individuati', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 4),
+        Text('$reviewCount da decidere · $pendingCount da eliminare'),
         if (widget.scanResult case final result?)
           Card(
-            margin: const EdgeInsets.only(top: 12, bottom: 12),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.check_circle_outline, color: _DfcPalette.cyan),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Scansione completata',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text('Email analizzate: ${result.scannedMessageCount}'),
-                  Text('Servizi riconosciuti: ${result.recognizedServiceCount}'),
-                  Text('Domini da verificare: ${result.unclassifiedDomainCount}'),
-                  Text('Nuovi elementi aggiunti: ${result.newFindingsCount}'),
-                  if (result.truncated) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Limite raggiunto: sono stati analizzati al massimo ${result.messageLimit} messaggi. '
-                      'I risultati mostrati si riferiscono a questo campione, non necessariamente a tutta la casella.',
-                      style: TextStyle(color: _DfcPalette.cyan),
-                    ),
-                  ] else ...[
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Sono mostrati qui sotto i servizi riconosciuti e i domini che richiedono una verifica.',
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            margin: const EdgeInsets.symmetric(vertical: 8),
+            child: Padding(padding: const EdgeInsets.all(12), child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Ultima scansione', style: Theme.of(context).textTheme.titleMedium),
+                Text('Email analizzate: ${result.scannedMessageCount} · nuovi elementi: ${result.newFindingsCount}'),
+                Text('Da decidere nel campione: ${result.decisionFindings.length}'),
+                if (result.truncated)
+                  Text('Campione limitato a ${result.messageLimit} messaggi, non tutta la casella.'),
+                const Text('Le decisioni già salvate sono conservate.'),
+              ],
+            )),
           ),
         if (_loadError != null)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(_loadError!),
-            ),
-          ),
-        const SizedBox(height: 6),
-        const Text(
-          'Scegli un servizio, controlla il motivo per cui è stato trovato e indica se ti appartiene. '
-          'Le decisioni sono locali; per eliminare un account occorre una richiesta separata.',
-        ),
-        const SizedBox(height: 16),
+          Card(child: Padding(padding: const EdgeInsets.all(12), child: Text(_loadError!))),
+        const SizedBox(height: 10),
         TextField(
           key: const Key('account-search-field'),
-          decoration: const InputDecoration(
-            labelText: 'Cerca servizio o dominio',
-            prefixIcon: Icon(Icons.search),
-            border: OutlineInputBorder(),
-          ),
+          decoration: const InputDecoration(labelText: 'Cerca servizio o dominio',
+              prefixIcon: Icon(Icons.search), border: OutlineInputBorder()),
           onChanged: (value) => setState(() => _searchQuery = value),
         ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          children: [
-            ChoiceChip(
-              label: const Text('Tutti'),
-              selected: _statusFilter == null,
-              onSelected: (_) => setState(() => _statusFilter = null),
-            ),
-            ChoiceChip(
-              label: const Text('Da verificare'),
-              selected: _statusFilter == FindingStatus.needsReview,
-              onSelected: (_) =>
-                  setState(() => _statusFilter = FindingStatus.needsReview),
-            ),
-            ChoiceChip(
-              label: const Text('Miei account'),
-              selected: _statusFilter == FindingStatus.confirmed,
-              onSelected: (_) =>
-                  setState(() => _statusFilter = FindingStatus.confirmed),
-            ),
-            ChoiceChip(
-              label: const Text('Non pertinenti'),
-              selected: _statusFilter == FindingStatus.dismissed,
-              onSelected: (_) =>
-                  setState(() => _statusFilter = FindingStatus.dismissed),
-            ),
-            ChoiceChip(
-              label: const Text('Rimozioni dichiarate'),
-              selected: _statusFilter == FindingStatus.deletionConfirmed,
-              onSelected: (_) =>
-                  setState(() => _statusFilter = FindingStatus.deletionConfirmed),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (_findings.isEmpty)
-          const Card(child: Padding(
-            padding: EdgeInsets.all(20),
-            child: Text('Nessun risultato ancora. Scegli una fonte nella sezione Scansione.'),
-          ))
-        else if (visibleFindings.isEmpty)
-          const Card(child: Padding(
-            padding: EdgeInsets.all(20),
-            child: Text('Nessun servizio corrisponde ai filtri selezionati.'),
-          )),
-        Text('${visibleFindings.length} risultati su ${_findings.length}',
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 4, children: [
+          for (final option in <(FindingStatus?, String)>[
+            (FindingStatus.needsReview, 'Da decidere'),
+            (FindingStatus.removalPending, 'Da eliminare'),
+            (FindingStatus.kept, 'Mantenuti'),
+            (FindingStatus.deletionConfirmed, 'Rimossi (dich.)'),
+            (FindingStatus.dismissed, 'Non pertinenti'),
+            (null, 'Tutti'),
+          ])
+            ChoiceChip(label: Text(option.$2), selected: _statusFilter == option.$1,
+                onSelected: _saving ? null : (_) => setState(() => _statusFilter = option.$1)),
+        ]),
+        const SizedBox(height: 8),
+        if (_saving) const LinearProgressIndicator(),
+        Text('${visibleFindings.length} su ${_findings.length} servizi',
             style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 8),
-        for (final entry in visibleFindings)
+        if (visibleFindings.isEmpty)
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(
+            _findings.isEmpty
+              ? 'Nessun servizio ancora. Avvia la scansione.'
+              : query.isNotEmpty
+                ? 'Nessun servizio corrisponde alla ricerca.'
+                : _statusFilter == FindingStatus.needsReview
+                  ? 'Nessuna nuova decisione da prendere. I servizi mantenuti sono nella scheda Mantenuti.'
+                  : 'Nessun servizio in questa categoria.',
+          ))),
+        for (final finding in visibleFindings)
           _AccountFindingCard(
-            finding: entry.value,
-            onConfirm: () => _updateStatus(entry.value, FindingStatus.confirmed),
-            onDismiss: () => _updateStatus(entry.value, FindingStatus.dismissed),
-            onReset: () => _updateStatus(entry.value, FindingStatus.needsReview),
-            onDeletionConfirmed: () => _updateStatus(entry.value, FindingStatus.deletionConfirmed),
+            key: ValueKey(finding.id ?? finding.primaryDomain),
+            finding: finding,
+            enabled: !_saving,
+            onKeep: () => _keep(finding),
+            onRemove: () => _startRemoval(finding),
+            onDismiss: () => _updateStatus(finding, FindingStatus.dismissed),
+            onReset: () => _updateStatus(finding, FindingStatus.needsReview),
           ),
       ],
     );
@@ -810,366 +744,221 @@ class _AccountsPageState extends State<AccountsPage> {
 
 class _AccountFindingCard extends StatelessWidget {
   const _AccountFindingCard({
-    required this.finding,
-    required this.onConfirm,
-    required this.onDismiss,
-    required this.onReset,
-    required this.onDeletionConfirmed,
+    required this.finding, required this.enabled,
+    required this.onKeep, required this.onRemove,
+    required this.onDismiss, required this.onReset, super.key,
   });
-
   final AccountFinding finding;
-  final VoidCallback onConfirm;
+  final bool enabled;
+  final VoidCallback onKeep;
+  final VoidCallback onRemove;
   final VoidCallback onDismiss;
   final VoidCallback onReset;
-  final VoidCallback onDeletionConfirmed;
-
-  Future<void> _confirmDeletion(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Account eliminato sul sito?'),
-        content: const Text(
-          'Conferma solo se hai completato realmente la rimozione sul servizio '
-          'e, se necessario, hai ricevuto la conferma. Questa azione registra '
-          'la tua dichiarazione locale: non elimina né verifica l’account esterno.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annulla')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Registra eliminazione')),
-        ],
-      ),
-    );
-    if (confirmed == true && context.mounted) onDeletionConfirmed();
-  }
-
-  Future<void> _openPublicSearch(BuildContext context) async {
-    final query = '${finding.serviceName} ${finding.primaryDomain} account help privacy';
-    final uri = Uri.https('www.google.com', '/search', {'q': query});
-    try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!opened && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Impossibile aprire il browser.')),
-        );
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Ricerca web non disponibile su questo dispositivo.')),
-        );
-      }
-    }
-  }
-
-
-  Future<void> _openProviderRoute(BuildContext context, RemovalRoute route,
-      {bool help = false}) async {
-    final address = help ? route.helpUrl : route.url;
-    if (address == null) return;
-    if (!help && route.requiresCaution) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Controlla quale account stai per chiudere'),
-          content: Text(route.note),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false),
-                child: const Text('Annulla')),
-            FilledButton(onPressed: () => Navigator.pop(context, true),
-                child: const Text('Apri sito ufficiale')),
-          ],
-        ),
-      );
-      if (proceed != true || !context.mounted) return;
-    }
-    try {
-      final opened = await launchUrl(Uri.parse(address),
-          mode: LaunchMode.externalApplication);
-      if (!opened && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Impossibile aprire il browser. Usa la guida o la ricerca alternativa.'),
-        ));
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Collegamento non disponibile. Usa la guida o la ricerca alternativa.'),
-        ));
-      }
-    }
-  }
-
-  Future<void> _openDeletionSearch(BuildContext context) async {
-    final query = '${finding.serviceName} ${finding.primaryDomain} delete account official';
-    final uri = Uri.https('www.google.com', '/search', {'q': query});
-    try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!opened && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Impossibile aprire il browser.')),
-        );
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Ricerca web non disponibile su questo dispositivo.')),
-        );
-      }
-    }
-  }
-
 
   @override
   Widget build(BuildContext context) {
     final service = ServicePresentation.of(finding);
     final statusLabel = switch (finding.status) {
-      FindingStatus.needsReview => 'Da verificare',
-      FindingStatus.confirmed => 'Mio account',
+      FindingStatus.needsReview => 'Da decidere',
+      FindingStatus.confirmed => 'Riconosciuto · da decidere',
       FindingStatus.dismissed => 'Non pertinente',
       FindingStatus.deletionConfirmed => 'Rimozione dichiarata',
+      FindingStatus.kept => 'Mantenuto',
+      FindingStatus.removalPending => 'Da eliminare',
     };
-    final statusIcon = switch (finding.status) {
-      FindingStatus.needsReview => Icons.help_outline,
-      FindingStatus.confirmed => Icons.check_circle_outline,
-      FindingStatus.dismissed => Icons.remove_circle_outline,
-      FindingStatus.deletionConfirmed => Icons.task_alt,
-    };
-    final removalRoute = service.isInfrastructure ? null : removalRouteForDomain(finding.primaryDomain);
-    final isConfirmed = finding.status == FindingStatus.confirmed;
-    final isReview = finding.status == FindingStatus.needsReview;
-    final isDismissed = finding.status == FindingStatus.dismissed;
+    final isReview = finding.status.requiresDecision;
+    final isPending = finding.status == FindingStatus.removalPending;
+    final isKept = finding.status == FindingStatus.kept;
+    final latest = finding.evidence.map((e) => e.observedAt)
+        .whereType<DateTime>().fold<DateTime?>(null, (previous, next) =>
+          previous == null || next.isAfter(previous) ? next : previous);
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              CircleAvatar(
-                backgroundColor: _DfcPalette.nightBlue,
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CircleAvatar(backgroundColor: _DfcPalette.nightBlue,
                 foregroundColor: _DfcPalette.cyan,
-                child: Icon(service.isInfrastructure ? Icons.dns_outlined : Icons.language),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(service.name,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                Text(service.category, style: Theme.of(context).textTheme.bodyMedium),
-                Text('Dominio rilevato: ${finding.primaryDomain}',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ])),
-            ]),
-            const SizedBox(height: 10),
+                child: Icon(service.isInfrastructure ? Icons.dns_outlined : Icons.language)),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(service.name, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              Text(service.category),
+              Text(finding.primaryDomain, style: Theme.of(context).textTheme.bodySmall),
+            ])),
+          ]),
+          const SizedBox(height: 8),
+          Text(statusLabel, style: const TextStyle(color: _DfcPalette.cyan, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Text(service.summary, style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(height: 4),
+          Text('${finding.evidence.length} indizi${latest == null ? '' : ' · ultimo: ${latest.toLocal().toIso8601String().substring(0, 10)}'}',
+              style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 10),
+          if (isReview) ...[
             Row(children: [
-              Icon(statusIcon, color: _DfcPalette.cyan, size: 18),
-              const SizedBox(width: 6),
-              Expanded(child: Text(statusLabel, style: const TextStyle(
-                color: _DfcPalette.cyan, fontWeight: FontWeight.w600))),
+              Expanded(child: FilledButton(
+                key: Key('keep-${finding.id ?? finding.primaryDomain}'),
+                onPressed: enabled ? onKeep : null, child: const Text('MANTIENI'),
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: OutlinedButton(
+                key: Key('remove-${finding.id ?? finding.primaryDomain}'),
+                onPressed: enabled ? onRemove : null, child: const Text('ELIMINA'),
+              )),
             ]),
-            const SizedBox(height: 8),
-            Text(service.summary),
-            const SizedBox(height: 6),
-            Text('${finding.evidence.length} indizi · attendibilità indicativa ${(finding.confidence * 100).round()}%',
-                style: Theme.of(context).textTheme.bodySmall),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 8),
-              title: const Text('Perché è stato trovato?'),
-              subtitle: const Text('Mostra fonti, domini e date'),
-              children: [
-                for (final evidence in finding.evidence)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
+            const SizedBox(height: 4),
+            const Text('Mantieni = non riproporre · Elimina = apri la procedura di chiusura.',
+                style: TextStyle(color: _DfcPalette.paleLavender)),
+            TextButton(onPressed: enabled ? onDismiss : null, child: const Text('Non è un mio account')),
+          ],
+          if (isPending) ...[
+            SizedBox(width: double.infinity, child: FilledButton.icon(
+              onPressed: enabled ? onRemove : null, icon: const Icon(Icons.open_in_new),
+              label: const Text('Completa eliminazione'),
+            )),
+            TextButton(onPressed: enabled ? onKeep : null, child: const Text('MANTIENI invece')),
+            TextButton(onPressed: enabled ? onReset : null, child: const Text('Rimetti da decidere')),
+          ],
+          if (isKept) ...[
+            const Text('Non sarà mostrato nelle nuove verifiche.'),
+            TextButton(onPressed: enabled ? onRemove : null, child: const Text('ELIMINA')),
+            TextButton(onPressed: enabled ? onReset : null, child: const Text('Rimetti da decidere')),
+          ],
+          if (!isReview && !isPending && !isKept) ...[
+            if (finding.status == FindingStatus.deletionConfirmed)
+              const Text('Rimozione dichiarata da te, non verificata dal sito.'),
+            TextButton(onPressed: enabled ? onReset : null, child: const Text('Rimetti da decidere')),
+          ],
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            title: const Text('Perché è stato trovato?'),
+            children: [
+              for (final evidence in finding.evidence)
+                ListTile(dense: true, contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.info_outline),
                     title: Text(evidence.description),
                     subtitle: Text([
                       if (evidence.observedValue != null) evidence.observedValue!,
                       if (evidence.observedAt != null)
                         evidence.observedAt!.toLocal().toIso8601String().substring(0, 10),
-                    ].join(' · ')),
-                  ),
-              ],
-            ),
-            const Divider(),
-            if (isReview || isDismissed) ...[
-              Text(isReview ? 'Ti appartiene questo account?' : 'Hai escluso questo indizio.',
-                  style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              if (!isDismissed) ...[
-                SizedBox(width: double.infinity, child: FilledButton.icon(
-                  onPressed: onConfirm,
-                  icon: const Icon(Icons.check),
-                  label: const Text('È un mio account'),
-                )),
-                const Text('Lo riconosco e voglio gestirlo. Non verifica l’accesso al sito.',
-                    style: TextStyle(color: _DfcPalette.paleLavender)),
-                const SizedBox(height: 6),
-                SizedBox(width: double.infinity, child: OutlinedButton.icon(
-                  onPressed: onDismiss,
-                  icon: const Icon(Icons.close),
-                  label: const Text('Non mi riguarda'),
-                )),
-                const Text('Escludi l’indizio dai miei account. Non cancella nulla.',
-                    style: TextStyle(color: _DfcPalette.paleLavender)),
-              ] else
-                TextButton.icon(onPressed: onReset, icon: const Icon(Icons.undo),
-                    label: const Text('Rimetti da verificare')),
+                    ].join(' · '))),
             ],
-            if (isConfirmed) ...[
-              Text('Elimina account', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 4),
-              const Text('Apri il sito del servizio e verifica l’account con cui sei connesso. Solo tu puoi confermare la rimozione.'),
-              const SizedBox(height: 8),
-              if (removalRoute != null) ...[
-                SizedBox(width: double.infinity, child: FilledButton.icon(
-                  key: const Key('open-provider-removal-route'),
-                  onPressed: () => _openProviderRoute(context, removalRoute),
-                  icon: const Icon(Icons.open_in_new),
-                  label: Text(removalRoute.label),
-                )),
-                const SizedBox(height: 4),
-                Text(removalRoute.note,
-                    style: Theme.of(context).textTheme.bodySmall),
-                if (removalRoute.helpUrl != null)
-                  TextButton.icon(
-                    onPressed: () => _openProviderRoute(context, removalRoute, help: true),
-                    icon: const Icon(Icons.help_outline),
-                    label: const Text('Guida del servizio'),
-                  ),
-              ] else
-                const Text('Non abbiamo ancora un collegamento verificato per questo dominio.'),
-              const SizedBox(height: 6),
-              SizedBox(width: double.infinity, child: OutlinedButton.icon(
-                key: const Key('request-account-deletion'),
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => _DeletionRequestDialog(serviceName: service.name),
-                ),
-                icon: const Icon(Icons.mail_outline),
-                label: const Text('Richiedi cancellazione via email'),
-              )),
-              TextButton.icon(
-                onPressed: () => _openDeletionSearch(context),
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('Cerca procedura alternativa sul web'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _confirmDeletion(context),
-                icon: const Icon(Icons.task_alt),
-                label: const Text('Ho ricevuto conferma di rimozione'),
-              ),
-              TextButton.icon(onPressed: onReset, icon: const Icon(Icons.undo),
-                  label: const Text('Rimetti da verificare')),
-            ],
-            if (finding.status == FindingStatus.deletionConfirmed) ...[
-              const Text('Hai dichiarato di aver completato la rimozione. L’app non l’ha verificata presso il servizio.'),
-              TextButton.icon(onPressed: onReset, icon: const Icon(Icons.undo),
-                  label: const Text('Rimetti da verificare')),
-            ],
-            if (isReview || isConfirmed)
-              TextButton.icon(
-                onPressed: () => _openPublicSearch(context),
-                icon: const Icon(Icons.travel_explore),
-                label: const Text('Identifica il servizio sul web'),
-              ),
-          ],
-        ),
+          ),
+        ]),
       ),
     );
   }
 }
 
-/// Opens an editable message in the user's mail application, never sends it.
-/// The receiving address must be supplied by the user from an official source.
-class _DeletionRequestDialog extends StatefulWidget {
-  const _DeletionRequestDialog({required this.serviceName});
-  final String serviceName;
+/// One removal panel. It only opens provider-owned pages or a search. It does
+/// not send email, post forms, use credentials or mark removal on link launch.
+class _AccountRemovalDialog extends StatefulWidget {
+  const _AccountRemovalDialog({required this.finding, required this.launcher});
+  final AccountFinding finding;
+  final ExternalLinkLauncher launcher;
 
   @override
-  State<_DeletionRequestDialog> createState() => _DeletionRequestDialogState();
+  State<_AccountRemovalDialog> createState() => _AccountRemovalDialogState();
 }
 
-class _DeletionRequestDialogState extends State<_DeletionRequestDialog> {
-  final _recipient = TextEditingController();
+class _AccountRemovalDialogState extends State<_AccountRemovalDialog> {
+  bool _opening = false;
   String? _feedback;
-  bool _busy = false;
 
-  String get _subject => 'Richiesta chiusura account - ${widget.serviceName}';
-  String get _body => 'Buongiorno,\n\n'
-      'chiedo la chiusura del mio account presso ${widget.serviceName} '
-      'associato all’indirizzo da cui invio questa email e la cancellazione '
-      'dei dati personali che non devono essere conservati. '
-      'Vi chiedo di indicarmi eventuali passaggi di verifica e di confermare '
-      'quando la richiesta sarà stata completata.\n\nGrazie.';
-
-  @override
-  void dispose() {
-    _recipient.dispose();
-    super.dispose();
+  Future<void> _open(Uri uri) async {
+    if (_opening) return;
+    setState(() { _opening = true; _feedback = null; });
+    bool opened = false;
+    // A platform-default handler is an alternative if the forced external
+    // browser is unavailable. Neither path submits a removal.
+    for (final mode in [LaunchMode.externalApplication, LaunchMode.platformDefault]) {
+      try {
+        opened = await widget.launcher(uri, mode);
+      } catch (_) {
+        opened = false;
+      }
+      if (opened) break;
+    }
+    if (!mounted) return;
+    setState(() {
+      _opening = false;
+      _feedback = opened
+          ? 'Pagina aperta. Completa la procedura sul sito, poi torna qui.'
+          : 'Nessun browser disponibile. Copia il collegamento e aprilo manualmente.';
+    });
   }
 
-  Future<void> _copy() async {
+  Future<void> _copy(Uri uri) async {
     try {
-      await Clipboard.setData(ClipboardData(text: '$_subject\n\n$_body'));
-      if (mounted) setState(() => _feedback = 'Testo copiato. Nessuna richiesta inviata.');
+      await Clipboard.setData(ClipboardData(text: uri.toString()));
+      if (mounted) setState(() => _feedback = 'Collegamento copiato. Nessun account eliminato.');
     } catch (_) {
-      if (mounted) setState(() => _feedback = 'Copia non disponibile su questo dispositivo.');
+      if (mounted) setState(() => _feedback = 'Copia non disponibile. Seleziona il collegamento visualizzato.');
     }
   }
 
-  Future<void> _compose() async {
-    final address = _recipient.text.trim();
-    if (!isSingleDeletionContact(address)) {
-      setState(() => _feedback = 'Inserisci un solo indirizzo email valido del servizio.');
-      return;
-    }
-    setState(() { _busy = true; _feedback = null; });
-    try {
-      final uri = Uri(scheme: 'mailto', path: address,
-          query: 'subject=${Uri.encodeComponent(_subject)}&body=${Uri.encodeComponent(_body)}');
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (mounted) setState(() => _feedback = opened
-          ? 'Bozza aperta. Controlla il destinatario, usa la casella associata al servizio e invia manualmente.'
-          : 'Nessuna app email disponibile. Puoi copiare il testo.');
-    } catch (_) {
-      if (mounted) setState(() => _feedback = 'Impossibile aprire l’app email. Puoi copiare il testo.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  Future<void> _confirmRemoved() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hai completato la rimozione?'),
+        content: const Text('Conferma solo dopo che il servizio ha effettivamente chiuso l’account. L’app non può verificarlo automaticamente.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Non ancora')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confermo la rimozione')),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
+    final service = ServicePresentation.of(widget.finding);
+    final route = service.isInfrastructure ? null : removalRouteForDomain(widget.finding.primaryDomain);
+    final search = Uri.https('www.google.com', '/search', {
+      'q': '${service.name} ${widget.finding.primaryDomain} elimina account sito ufficiale',
+    });
+    final target = route == null ? search : Uri.parse(route.url);
     return AlertDialog(
-      title: Text('Richiesta a ${widget.serviceName}'),
+      title: Text('Elimina ${service.name}'),
       content: SingleChildScrollView(child: Column(
-        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Inserisci l’indirizzo privacy o assistenza pubblicato dal servizio. '
-              'L’app non inventa il destinatario e non invia automaticamente.'),
+          const Text('Salvato in Da eliminare. Nessuna cancellazione è ancora avvenuta.'),
           const SizedBox(height: 12),
-          TextField(
-            key: const Key('deletion-request-recipient'),
-            controller: _recipient,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Email ufficiale del servizio'),
+          Text(route?.note ?? 'Non abbiamo un collegamento verificato. Cerca la procedura sul sito ufficiale e controlla il dominio prima di accedere.'),
+          if (route?.requiresCaution == true) const SizedBox(height: 6),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const Key('open-provider-removal-route'),
+            onPressed: _opening ? null : () => _open(target),
+            icon: const Icon(Icons.open_in_new),
+            label: Text(route?.label ?? 'Cerca procedura ufficiale'),
           ),
-          const SizedBox(height: 12),
-          Text(_subject, style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          SelectableText(_body),
-          if (_feedback != null) ...[
-            const SizedBox(height: 8),
-            Text(_feedback!, style: const TextStyle(color: _DfcPalette.cyan)),
-          ],
+          SelectableText(target.toString(), style: Theme.of(context).textTheme.bodySmall),
+          TextButton.icon(
+            onPressed: _opening ? null : () => _copy(target),
+            icon: const Icon(Icons.copy),
+            label: const Text('Copia collegamento'),
+          ),
+          if (route?.helpUrl != null)
+            TextButton(onPressed: _opening ? null : () => _open(Uri.parse(route!.helpUrl!)),
+                child: const Text('Guida ufficiale del servizio')),
+          if (route != null)
+            TextButton(onPressed: _opening ? null : () => _open(search),
+                child: const Text('Cerca percorso alternativo')),
+          if (_feedback != null) Text(_feedback!, style: const TextStyle(color: _DfcPalette.cyan)),
         ],
       )),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Chiudi')),
-        TextButton(onPressed: _busy ? null : _copy, child: const Text('Copia testo')),
-        FilledButton(onPressed: _busy ? null : _compose, child: const Text('Apri bozza email')),
+        TextButton(onPressed: _opening ? null : () => Navigator.pop(context, false),
+            child: const Text('Completerò dopo')),
+        OutlinedButton(onPressed: _opening ? null : _confirmRemoved,
+            child: const Text('Ho eliminato l’account')),
       ],
     );
   }
@@ -1840,8 +1629,8 @@ class _ScanPageState extends State<ScanPage> {
                       const SizedBox(height: 12),
                       Text('Email analizzate: ${_scanResult!.scannedMessageCount}${_scanResult!.truncated ? ' (limite raggiunto)' : ''}'),
                       Text('Servizi riconosciuti: ${_scanResult!.recognizedServiceCount} · Domini da verificare: ${_scanResult!.unclassifiedDomainCount}'),
-                      for (final finding in _scanResult!.matchedFindings)
-                        ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.language), title: Text(finding.serviceName), subtitle: Text(finding.primaryDomain), trailing: Text('${(finding.confidence * 100).round()}%')),
+                      Text('Da decidere in questo campione: ${_scanResult!.decisionFindings.length}'),
+                      const Text('Apri Account per vedere solo le decisioni ancora da prendere.'),
                     ],
                     OutlinedButton.icon(
                       key: const Key('gmail-revoke-access-button'),
@@ -2044,7 +1833,7 @@ class PrivacyPage extends StatelessWidget {
             title: Text('Risultati locali'), subtitle: Text('Gli indizi e le tue decisioni sono salvati sul dispositivo.')),
           Divider(),
           ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.mail_outline),
-            title: Text('Richieste di cancellazione'), subtitle: Text('L’app prepara un testo. Controlla il contatto ufficiale e invia la richiesta dalla tua app email. Nessuna cancellazione automatica.')),
+            title: Text('Eliminazione account'), subtitle: Text('L’app apre il percorso di chiusura sul sito del servizio. Non invia email e non conferma automaticamente la rimozione.')),
           Divider(),
           ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.block_outlined),
             title: Text('Revocare Gmail'), subtitle: Text('Nella sezione Scansione puoi revocare l’autorizzazione di Digital Footprint Cleaner.')),

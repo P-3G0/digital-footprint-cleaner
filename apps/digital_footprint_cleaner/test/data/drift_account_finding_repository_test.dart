@@ -65,6 +65,13 @@ void main() {
           ],
         ),
       );
+      final original = (await firstRepository.getAll()).single;
+      await firstRepository.updateStatus(original, FindingStatus.kept);
+      await firstRepository.add(AccountFinding(
+        serviceName: 'Dropbox', primaryDomain: 'dropbox.com',
+        category: 'Cloud storage', confidence: 0.6, evidence: const [],
+        status: FindingStatus.removalPending,
+      ));
       await firstDatabase.close();
 
       final reopenedDatabase = AppDatabase(NativeDatabase(file));
@@ -72,11 +79,15 @@ void main() {
         final findings =
             await DriftAccountFindingRepository(reopenedDatabase).getAll();
 
-        expect(findings, hasLength(1));
-        expect(findings.single.serviceName, 'Spotify');
-        expect(findings.single.evidence, hasLength(1));
+        expect(findings, hasLength(2));
+        final spotify = findings.singleWhere((f) => f.primaryDomain == 'spotify.com');
+        final dropbox = findings.singleWhere((f) => f.primaryDomain == 'dropbox.com');
+        expect(spotify.status, FindingStatus.kept);
+        expect(dropbox.status, FindingStatus.removalPending);
+        expect(spotify.serviceName, 'Spotify');
+        expect(spotify.evidence, hasLength(1));
         expect(
-          findings.single.evidence.single.observedValue,
+          spotify.evidence.single.observedValue,
           'spotify.com',
         );
       } finally {

@@ -106,6 +106,11 @@ class GmailScanResult {
   final int newFindingsCount;
   final bool truncated;
 
+  /// Only undecided results are presented in the next review queue. Existing
+  /// keep, pending-removal and dismissed decisions remain in the inventory.
+  List<AccountFinding> get decisionFindings => matchedFindings
+      .where((finding) => finding.status.requiresDecision).toList(growable: false);
+
   int get recognizedServiceCount => matchedFindings
       .where((finding) =>
           !finding.category.contains('da verificare') &&

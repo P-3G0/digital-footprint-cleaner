@@ -230,6 +230,8 @@ void main() {
     );
 
     final first = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    expect(first.decisionFindings, hasLength(1));
+    await repository.updateStatus((await repository.getAll()).single, FindingStatus.kept);
     scanner.batch = const GmailSenderScanBatch(
       scannedMessageCount: 1,
       senderDomains: [],
@@ -238,7 +240,12 @@ void main() {
       ],
     );
     final second = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    expect(second.matchedFindings.single.status, FindingStatus.kept);
+    expect(second.decisionFindings, isEmpty);
+    await repository.updateStatus((await repository.getAll()).single, FindingStatus.removalPending);
     final third = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    expect(third.matchedFindings.single.status, FindingStatus.removalPending);
+    expect(third.decisionFindings, isEmpty);
     final stored = await repository.getAll();
 
     expect(first.newFindingsCount, 1);
