@@ -7,7 +7,7 @@ import 'package:digital_footprint_cleaner/domain/account_finding.dart';
 import 'package:digital_footprint_cleaner/domain/mailbox_identity.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show Key;
-import 'package:flutter/material.dart' show ChoiceChip, MaterialApp, Scaffold, Scrollable;
+import 'package:flutter/material.dart' show ChoiceChip, MaterialApp, Scaffold;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:url_launcher/url_launcher.dart' show LaunchMode;
@@ -26,11 +26,13 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await _enterApp(tester, createDemoAccountFindingRepository());
+    expect(tester.takeException(), isNull, reason: 'dashboard iniziale');
     expect(find.text('Panoramica'), findsOneWidget);
     final tile = find.text('Da eliminare');
     await tester.ensureVisible(tile);
     await tester.tap(tile);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'filtro da eliminare');
     final pending = find.widgetWithText(ChoiceChip, 'Da eliminare');
     expect(tester.widget<ChoiceChip>(pending).selected, isTrue);
     expect(find.text('Spotify'), findsNothing);
@@ -38,6 +40,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('dashboard-open-accounts')));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'lista da decidere');
     final review = find.widgetWithText(ChoiceChip, 'Da decidere');
     expect(tester.widget<ChoiceChip>(review).selected, isTrue);
     expect(find.text('Spotify'), findsOneWidget);
@@ -47,7 +50,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Verifica identità Google'), findsOneWidget);
     expect(find.byKey(const Key('google-mailbox-email-field')), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    expect(tester.takeException(), isNull, reason: 'pagina scansione');
   });
 
   testWidgets('MANTIENI persists and hides the item, with an explicit undo path',

@@ -350,7 +350,7 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 const Icon(Icons.shield_outlined),
                 const SizedBox(width: 10),
-                Text(_titles[_selectedIndex]),
+                Expanded(child: Text(_titles[_selectedIndex], overflow: TextOverflow.ellipsis)),
               ],
             ),
             backgroundColor: _DfcPalette.nightBlue,
@@ -464,7 +464,7 @@ class _DashboardPageState extends State<DashboardPage> {
               key: const Key('dashboard-open-accounts'),
               onPressed: () => widget.onOpenAccounts(FindingStatus.needsReview),
               icon: const Icon(Icons.fact_check_outlined),
-              label: Text('Rivedi ${count(review)} servizi da decidere'),
+              label: Text('Rivedi ${count(review)} account'),
             )),
             const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
@@ -800,11 +800,13 @@ class _AccountFindingCard extends StatelessWidget {
             Row(children: [
               Expanded(child: FilledButton(
                 key: Key('keep-${finding.id ?? finding.primaryDomain}'),
+                style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
                 onPressed: enabled ? onKeep : null, child: const Text('MANTIENI'),
               )),
               const SizedBox(width: 8),
               Expanded(child: OutlinedButton(
                 key: Key('remove-${finding.id ?? finding.primaryDomain}'),
+                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
                 onPressed: enabled ? onRemove : null, child: const Text('ELIMINA'),
               )),
             ]),
@@ -1499,7 +1501,7 @@ class _ScanPageState extends State<ScanPage> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.verified_user_outlined),
-          label: Text(_isBusy ? 'Verifica in corso…' : 'Verifica proprietà email'),
+          label: Text(_isBusy ? 'Verifica in corso…' : 'Verifica email'),
         ),
         if (!available) ...[
           const SizedBox(height: 12),
@@ -1558,7 +1560,7 @@ class _ScanPageState extends State<ScanPage> {
                           ? null
                           : _authorizeGmail,
                       icon: const Icon(Icons.lock_outline),
-                      label: const Text('Consenti analisi Gmail (sola lettura)'),
+                      label: const Text('Consenti lettura Gmail'),
                     ),
                     if (widget.onAuthorizeGmail == null)
                       const Padding(
@@ -1580,7 +1582,7 @@ class _ScanPageState extends State<ScanPage> {
                       children: [
                         Icon(Icons.verified, color: _DfcPalette.cyan),
                         SizedBox(width: 8),
-                        Text('Consenso Gmail verificato'),
+                        Expanded(child: Text('Consenso Gmail verificato')),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -1638,7 +1640,7 @@ class _ScanPageState extends State<ScanPage> {
                           ? null
                           : _revokeGmailAccess,
                       icon: const Icon(Icons.block_outlined),
-                      label: const Text('Revoca accesso dell’app a Gmail'),
+                      label: const Text('Revoca accesso Gmail'),
                     ),
                     const Text('Interrompe l’accesso di questa app alla casella. Non revoca gli accessi agli altri siti.'),
                   ],
@@ -1674,7 +1676,7 @@ class _ScanPageState extends State<ScanPage> {
                     key: const Key('google-identity-disconnect-button'),
                     onPressed: _isBusy ? null : _disconnect,
                     icon: const Icon(Icons.logout),
-                    label: const Text('Disconnetti identità Google'),
+                    label: const Text('Disconnetti Google'),
                   ),
                   const Text('Chiude la sessione nell’app. Per revocare il consenso Gmail usa il pulsante separato.'),
                 ],
@@ -1734,7 +1736,7 @@ class _ScanPageState extends State<ScanPage> {
                         key: const Key('public-web-results-button'),
                         onPressed: _identity == null || _isBusy ? null : _importWebResults,
                         icon: const Icon(Icons.add_link),
-                        label: const Text('Aggiungi risultati web'),
+                        label: const Text('Aggiungi URL'),
                       ),
                     ],
                   ),
@@ -1776,9 +1778,9 @@ class _GmailScanProgressCard extends StatelessWidget {
               children: [
                 Icon(Icons.radar, color: colors.secondary),
                 const SizedBox(width: 8),
-                Text(failed ? 'Scansione interrotta' : 'Scansione in corso',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const Spacer(),
+                Expanded(child: Text(failed ? 'Scansione interrotta' : 'Scansione in corso',
+                    style: Theme.of(context).textTheme.titleMedium)),
+                const SizedBox(width: 8),
                 Text(usableEstimate == null ? 'In elaborazione' : '${(fraction! * 100).round()}%'),
               ],
             ),
