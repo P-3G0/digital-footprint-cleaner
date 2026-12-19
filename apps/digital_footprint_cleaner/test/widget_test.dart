@@ -163,6 +163,12 @@ void main() {
     expect(storedFindings, hasLength(1));
     expect(storedFindings.single.status, FindingStatus.confirmed);
     expect(storedFindings.single.evidence, hasLength(1));
+    final directRoute = find.byKey(const Key('open-provider-removal-route'));
+    await tester.ensureVisible(directRoute);
+    expect(directRoute, findsOneWidget);
+    expect(find.text('Apri procedura di eliminazione account'), findsOneWidget);
+    expect((await repository.getAll()).single.status, FindingStatus.confirmed);
+
     final deletion = find.byKey(const Key('request-account-deletion'));
     await tester.ensureVisible(deletion);
     await tester.tap(deletion);

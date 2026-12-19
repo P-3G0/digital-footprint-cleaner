@@ -14,6 +14,7 @@ import 'data/google_oidc_id_token_verifier.dart';
 import 'domain/google_mailbox_linker.dart';
 import 'domain/account_classifier.dart';
 import 'domain/initial_service_catalog.dart';
+import 'domain/removal_routes.dart';
 import 'domain/gmail_scan_coordinator.dart';
 import 'domain/public_discovery.dart';
 import 'data/android_gmail_sender_metadata_scanner.dart';
@@ -860,6 +861,44 @@ class _AccountFindingCard extends StatelessWidget {
     }
   }
 
+
+  Future<void> _openProviderRoute(BuildContext context, RemovalRoute route,
+      {bool help = false}) async {
+    final address = help ? route.helpUrl : route.url;
+    if (address == null) return;
+    if (!help && route.requiresCaution) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Controlla quale account stai per chiudere'),
+          content: Text(route.note),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false),
+                child: const Text('Annulla')),
+            FilledButton(onPressed: () => Navigator.pop(context, true),
+                child: const Text('Apri sito ufficiale')),
+          ],
+        ),
+      );
+      if (proceed != true || !context.mounted) return;
+    }
+    try {
+      final opened = await launchUrl(Uri.parse(address),
+          mode: LaunchMode.externalApplication);
+      if (!opened && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Impossibile aprire il browser. Usa la guida o la ricerca alternativa.'),
+        ));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Collegamento non disponibile. Usa la guida o la ricerca alternativa.'),
+        ));
+      }
+    }
+  }
+
   Future<void> _openDeletionSearch(BuildContext context) async {
     final query = '${finding.serviceName} ${finding.primaryDomain} delete account official';
     final uri = Uri.https('www.google.com', '/search', {'q': query});
@@ -895,6 +934,7 @@ class _AccountFindingCard extends StatelessWidget {
       FindingStatus.dismissed => Icons.remove_circle_outline,
       FindingStatus.deletionConfirmed => Icons.task_alt,
     };
+    final removalRoute = service.isInfrastructure ? null : removalRouteForDomain(finding.primaryDomain);
     final isConfirmed = finding.status == FindingStatus.confirmed;
     final isReview = finding.status == FindingStatus.needsReview;
     final isDismissed = finding.status == FindingStatus.dismissed;
@@ -978,9 +1018,30 @@ class _AccountFindingCard extends StatelessWidget {
                     label: const Text('Rimetti da verificare')),
             ],
             if (isConfirmed) ...[
-              const Text('Puoi richiedere la chiusura del tuo account. La richiesta non equivale a una cancellazione avvenuta.'),
+              Text('Elimina account', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              const Text('Apri il sito del servizio e verifica l’account con cui sei connesso. Solo tu puoi confermare la rimozione.'),
               const SizedBox(height: 8),
-              SizedBox(width: double.infinity, child: FilledButton.icon(
+              if (removalRoute != null) ...[
+                SizedBox(width: double.infinity, child: FilledButton.icon(
+                  key: const Key('open-provider-removal-route'),
+                  onPressed: () => _openProviderRoute(context, removalRoute),
+                  icon: const Icon(Icons.open_in_new),
+                  label: Text(removalRoute.label),
+                )),
+                const SizedBox(height: 4),
+                Text(removalRoute.note,
+                    style: Theme.of(context).textTheme.bodySmall),
+                if (removalRoute.helpUrl != null)
+                  TextButton.icon(
+                    onPressed: () => _openProviderRoute(context, removalRoute, help: true),
+                    icon: const Icon(Icons.help_outline),
+                    label: const Text('Guida del servizio'),
+                  ),
+              ] else
+                const Text('Non abbiamo ancora un collegamento verificato per questo dominio.'),
+              const SizedBox(height: 6),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
                 key: const Key('request-account-deletion'),
                 onPressed: () => showDialog<void>(
                   context: context,
@@ -992,7 +1053,7 @@ class _AccountFindingCard extends StatelessWidget {
               TextButton.icon(
                 onPressed: () => _openDeletionSearch(context),
                 icon: const Icon(Icons.open_in_new),
-                label: const Text('Trova procedura ufficiale'),
+                label: const Text('Cerca procedura alternativa sul web'),
               ),
               OutlinedButton.icon(
                 onPressed: () => _confirmDeletion(context),
