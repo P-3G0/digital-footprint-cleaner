@@ -4,6 +4,8 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData, PlatformEx
 import 'package:url_launcher/url_launcher.dart';
 
 import 'data/account_finding_repository.dart';
+import 'data/gmail_scan_checkpoint_store.dart';
+import 'data/secure_credential_store.dart';
 import 'presentation/service_presentation.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
@@ -246,6 +248,7 @@ class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
 
   late final List<Widget> _pages;
+  late final gmailCheckpoint = GmailScanCheckpointStore(FlutterSecureKeyValueStorage());
   late final googleIdentityLinker = GoogleIdentityRuntime.createForCurrentPlatform();
   late final gmailAuthorization = GoogleIdentityRuntime.createGmailAuthorizationForCurrentPlatform();
   late final GmailScanCoordinator? gmailScanCoordinator = gmailAuthorization == null
@@ -268,6 +271,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       AccountsPage(repository: widget.repository),
       ScanPage(
+        checkpointStore: gmailAuthorization == null ? null : gmailCheckpoint,
         onSaveDiscovery: (findings) async {
           final added = await PublicDiscovery.save(widget.repository, findings);
           if (mounted) {
@@ -1009,6 +1013,7 @@ class ScanPage extends StatefulWidget {
     this.onRevokeGmail,
     this.onScanGmail,
     this.onSaveDiscovery,
+    this.checkpointStore,
     super.key,
   });
 
@@ -1019,6 +1024,7 @@ class ScanPage extends StatefulWidget {
   final Future<void> Function(String email)? onRevokeGmail;
   final Future<GmailScanResult?> Function(String email, int maxMessages, int periodDays, GmailScanProgressCallback? onProgress)? onScanGmail;
   final Future<int> Function(List<AccountFinding> findings)? onSaveDiscovery;
+  final GmailScanCheckpointStore? checkpointStore;
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -1035,6 +1041,9 @@ class _ScanPageState extends State<ScanPage> {
   GmailScanProgress? _scanProgress;
   int _requestedMessageLimit = GmailScanCoordinator.maxMessagesPerScan;
   int _periodDays = GmailScanCoordinator.lookbackDays;
+  DateTime? _lastCompleteScan;
+  bool _useCheckpoint = false;
+  bool _checkpointUnavailable = false;
   static const _discovery = PublicDiscovery(catalog: initialServiceCatalog);
 
   @override
@@ -1191,13 +1200,26 @@ class _ScanPageState extends State<ScanPage> {
       _gmailGrant = null;
       _scanResult = null;
       _scanProgress = null;
+      _lastCompleteScan = null;
+      _useCheckpoint = false;
+      _checkpointUnavailable = false;
     });
 
     try {
       final identity = await verify(email);
+      DateTime? checkpoint;
+      bool checkpointUnavailable = false;
+      try {
+        checkpoint = await widget.checkpointStore?.read(identity.email);
+      } catch (_) {
+        checkpointUnavailable = true;
+      }
       if (!mounted) return;
       setState(() {
         _identity = identity;
+        _lastCompleteScan = checkpoint;
+        _checkpointUnavailable = checkpointUnavailable;
+        _useCheckpoint = GmailScanCheckpointStore.daysSince(checkpoint, DateTime.now()) != null;
         _message = 'Identità Google verificata. La casella Gmail non è ancora autorizzata alla lettura.';
         _isError = false;
       });
@@ -1320,16 +1342,54 @@ class _ScanPageState extends State<ScanPage> {
     }
   }
 
+  Future<void> _resetCheckpoint() async {
+    final identity = _identity;
+    final storage = widget.checkpointStore;
+    if (identity == null || storage == null || _isBusy) return;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Inizia un nuovo ciclo di controllo?'),
+        content: const Text('Il vecchio intervallo non sarà recuperato automaticamente. Verrà dimenticato solo il punto di ripresa locale; account e decisioni restano salvati.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Nuovo ciclo')),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+    setState(() => _isBusy = true);
+    try {
+      await storage.reset(identity.email);
+      if (mounted) setState(() { _lastCompleteScan = null; _useCheckpoint = false; _checkpointUnavailable = false; });
+    } catch (_) {
+      if (mounted) setState(() { _message = 'Impossibile reimpostare il punto di ripresa.'; _isError = true; });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
   Future<void> _scanGmail() async {
     final scan = widget.onScanGmail;
     final identity = _identity;
     if (scan == null || identity == null || _gmailGrant == null || _isBusy) return;
+    final startedAt = DateTime.now();
+    final recentDays = GmailScanCheckpointStore.daysSince(_lastCompleteScan, startedAt);
+    final periodDays = _useCheckpoint ? recentDays : _periodDays;
+    if (periodDays == null) {
+      setState(() {
+        _useCheckpoint = false;
+        _message = 'Il periodo dall’ultimo controllo è troppo lungo. Scegli un intervallo manuale.';
+        _isError = true;
+      });
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Avviare la scansione Gmail?'),
         content: Text(
-          'La scansione esaminerà al massimo $_requestedMessageLimit messaggi degli ultimi $_periodDays giorni, in tutta la casella Gmail: posta in arrivo, archivio ed etichette, inclusi Spam e Cestino. '
+          'La scansione esaminerà al massimo $_requestedMessageLimit messaggi degli ultimi $periodDays giorni, in tutta la casella Gmail: posta in arrivo, archivio ed etichette, inclusi Spam e Cestino. '
           'Per ogni messaggio verranno letti mittente, data e parti testuali/HTML necessarie a estrarre i domini dei link. Questa elaborazione avviene sul dispositivo: corpi, oggetti, indirizzi completi e URL non vengono salvati né inviati al backend. '
           'Saranno salvati localmente soltanto i domini aggregati e le relative evidenze. '
           'Google potrebbe chiedere nuovamente il consenso.',
@@ -1352,12 +1412,27 @@ class _ScanPageState extends State<ScanPage> {
       );
     });
     try {
-      final result = await scan(identity.email, _requestedMessageLimit, _periodDays, (progress) {
+      final result = await scan(identity.email, _requestedMessageLimit, periodDays, (progress) {
         if (mounted) setState(() => _scanProgress = progress);
       });
+      DateTime? checkpoint = _lastCompleteScan;
+      bool checkpointUnavailable = _checkpointUnavailable;
+      if (result != null && widget.checkpointStore != null) {
+        try {
+          checkpoint = await widget.checkpointStore!.record(identity.email, startedAt, result);
+          checkpointUnavailable = false;
+        } catch (_) {
+          checkpointUnavailable = true;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _scanResult = result;
+        _lastCompleteScan = checkpoint;
+        _checkpointUnavailable = checkpointUnavailable;
+        if (result != null && checkpoint != null && !checkpointUnavailable) {
+          _useCheckpoint = GmailScanCheckpointStore.daysSince(checkpoint, DateTime.now()) != null;
+        }
         _message = result == null
             ? 'Scansione annullata. Nessun risultato è stato salvato.'
             : 'Scansione completata: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi elementi individuati.';
@@ -1445,6 +1520,9 @@ class _ScanPageState extends State<ScanPage> {
         _gmailGrant = null;
         _scanResult = null;
         _scanProgress = null;
+        _lastCompleteScan = null;
+        _useCheckpoint = false;
+        _checkpointUnavailable = false;
         _emailController.clear();
         _message = 'Autorizzazione Gmail revocata. Per leggere nuovamente Gmail dovrai concedere di nuovo il permesso.';
         _isError = false;
@@ -1640,12 +1718,27 @@ class _ScanPageState extends State<ScanPage> {
                         failed: _isError,
                       ),
                     ],
+                    if (_lastCompleteScan case final checkpoint?) ...[
+                      Text('Ultimo controllo completo del periodo: ${checkpoint.toLocal().toIso8601String().substring(0, 10)}'),
+                      Text(GmailScanCheckpointStore.reviewDue(checkpoint, DateTime.now())
+                          ? 'È il momento di un nuovo controllo.'
+                          : 'Prossimo controllo consigliato: ${checkpoint.add(const Duration(days: 7)).toLocal().toIso8601String().substring(0, 10)}'),
+                      if (GmailScanCheckpointStore.daysSince(checkpoint, DateTime.now()) == null)
+                        TextButton(onPressed: _isBusy ? null : _resetCheckpoint,
+                            child: const Text('Inizia un nuovo ciclo')),
+                      const SizedBox(height: 8),
+                    ],
+                    if (_checkpointUnavailable)
+                      const Text('Storico controlli non disponibile. Puoi comunque scansionare un intervallo manuale.'),
                     const Text('Periodo da analizzare'),
                     const SizedBox(height: 6),
                     Wrap(spacing: 8, runSpacing: 4, children: [
+                      if (GmailScanCheckpointStore.daysSince(_lastCompleteScan, DateTime.now()) case final recentDays?)
+                        ChoiceChip(label: Text('Dall’ultimo controllo ($recentDays g)'),
+                          selected: _useCheckpoint, onSelected: _isBusy ? null : (_) => setState(() => _useCheckpoint = true)),
                       for (final days in [7, 30, 90, 365])
-                        ChoiceChip(label: Text('$days giorni'), selected: _periodDays == days,
-                          onSelected: _isBusy ? null : (_) => setState(() => _periodDays = days)),
+                        ChoiceChip(label: Text('$days giorni'), selected: !_useCheckpoint && _periodDays == days,
+                          onSelected: _isBusy ? null : (_) => setState(() { _periodDays = days; _useCheckpoint = false; })),
                     ]),
                     const SizedBox(height: 12),
                     const Text('Numero massimo di email'),
@@ -1663,7 +1756,7 @@ class _ScanPageState extends State<ScanPage> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    const Text('Per un controllo veloce scegli 7 giorni. In caso di errore di quota prova 25 email. La scansione parte dai messaggi più recenti del periodo; non prosegue automaticamente dal punto precedente.'),
+                    const Text('Dall’ultimo controllo usa un intervallo con un giorno di sovrapposizione. Se il risultato è parziale, non aggiorna il punto di ripresa. Per errori di quota prova 25 email.'),
                     const SizedBox(height: 12),
                     FilledButton.icon(
                       key: const Key('gmail-sender-scan-button'),
@@ -1672,6 +1765,8 @@ class _ScanPageState extends State<ScanPage> {
                       label: const Text('Avvia scansione Gmail'),
                     ),
                     if (_scanResult != null) ...[
+                      if (_scanResult!.truncated)
+                        const Text('Controllo parziale: il punto di ripresa non avanza.'),
                       const SizedBox(height: 12),
                       Text('Email analizzate: ${_scanResult!.scannedMessageCount}${_scanResult!.truncated ? ' (limite raggiunto)' : ''}'),
                       Text('Servizi riconosciuti: ${_scanResult!.recognizedServiceCount} · Domini da verificare: ${_scanResult!.unclassifiedDomainCount}'),
