@@ -6,6 +6,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from .engine import Store, load_catalog, privacy_draft, classify_subject
+from .email_monitor import monitor, ELIGIBLE
 
 router = APIRouter(prefix="/eraser")
 TOKEN = secrets.token_urlsafe(32)
@@ -111,3 +112,38 @@ def hint(request: Request, payload: Subject):
     if len(payload.subject) > 500:
         raise HTTPException(400, "Subject too long")
     return {"hint": classify_subject(payload.subject), "verified": False}
+
+class MonitorRequest(BaseModel):
+    mailbox: str
+    consent: bool
+
+
+@router.post("/jobs/{job_id}/monitor")
+def monitor_job(request: Request, job_id: int, payload: MonitorRequest):
+    guard(request, True)
+    if not payload.consent:
+        raise HTTPException(400, "Explicit read-only consent required")
+    job = next((j for j in Store().list() if j["id"] == job_id), None)
+    if not job or job["state"] not in ELIGIBLE or job["domain"] not in load_catalog():
+        raise HTTPException(400, "Job not eligible for metadata monitoring")
+    # Check only existing local Gmail credentials. Do not start an OAuth login
+    # or ask for a new scope from this endpoint.
+    from .engine import ROOT
+    if not (ROOT / "token.json").is_file():
+        raise HTTPException(409, "Connect Gmail using the existing scan first")
+    try:
+        from google.oauth2.credentials import Credentials
+        from googleapiclient.discovery import build
+        from google.auth.transport.requests import Request as GoogleRequest
+        scope = "https://www.googleapis.com/auth/gmail.readonly"
+        credentials = Credentials.from_authorized_user_file(str(ROOT / "token.json"), [scope])
+        if not credentials.valid and credentials.refresh_token:
+            credentials.refresh(GoogleRequest())
+        if not credentials.valid or not credentials.has_scopes([scope]):
+            raise ValueError("Read-only authorization required")
+        return monitor(build("gmail", "v1", credentials=credentials, cache_discovery=False),
+                       job, payload.mailbox)
+    except ValueError as exc:
+        raise HTTPException(400, "Mailbox mismatch or invalid request") from exc
+    except Exception as exc:
+        raise HTTPException(503, "Metadata check unavailable; retry later") from exc
