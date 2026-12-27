@@ -55,16 +55,16 @@ void main() {
     );
 
     try {
-      // Opening the database runs the v1 -> v3 migration.
+      // Opening the database runs the v1 -> v4 migration.
       await database.customSelect('SELECT 1').get();
-      // Compare the migrated database with the schema produced by a fresh v3 install.
+      // Compare the migrated database with the schema produced by a fresh v4 install.
       await database.validateDatabaseSchema();
 
       final findings = await database.select(database.accountFindings).get();
       final evidence =
           await database.select(database.accountEvidenceEntries).get();
 
-      expect(database.schemaVersion, 3);
+      expect(database.schemaVersion, 4);
       expect(findings, hasLength(1));
       expect(findings.single.id, 7);
       expect(findings.single.serviceName, 'Spotify');
@@ -101,3 +101,4 @@ void main() {
     }
   });
 }
+

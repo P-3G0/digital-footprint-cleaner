@@ -147,6 +147,8 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
 
   final AppDatabase _database;
 
+  AppDatabase get database => _database;
+
   @override
   Future<List<AccountFinding>> getAll() async {
     // Keep the findings and evidence reads on the same database snapshot.
@@ -318,3 +320,4 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
     });
   }
 }
+

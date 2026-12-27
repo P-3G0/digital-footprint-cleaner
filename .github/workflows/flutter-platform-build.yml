@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/multiplatform-foundation
+      - feature/smart-eraser
     paths:
       - "apps/digital_footprint_cleaner/**"
       - ".github/workflows/flutter-platform-build.yml"
@@ -175,3 +176,4 @@ jobs:
 
       - name: Build Windows release
         run: flutter build windows --release
+

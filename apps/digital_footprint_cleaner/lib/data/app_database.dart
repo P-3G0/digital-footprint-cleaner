@@ -37,7 +37,36 @@ class AccountEvidenceEntries extends Table {
       textEnum<MessageSemanticCategory>().nullable()();
 }
 
-@DriftDatabase(tables: [AccountFindings, AccountEvidenceEntries])
+class ErasureJobs extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get domain => text()();
+  TextColumn get accountLabel => text()();
+  IntColumn get recipeVersion => integer()();
+  TextColumn get state => text()();
+  DateTimeColumn get consentAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get dueAt => dateTime().nullable()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {domain, accountLabel},
+      ];
+}
+
+class ErasureEvents extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get jobId =>
+      integer().references(ErasureJobs, #id, onDelete: KeyAction.cascade)();
+  TextColumn get state => text()();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+@DriftDatabase(tables: [
+  AccountFindings,
+  AccountEvidenceEntries,
+  ErasureJobs,
+  ErasureEvents,
+])
 class AppDatabase extends _$AppDatabase {
   /// Opens the persistent database in the platform's application storage.
   ///
@@ -50,7 +79,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   Future<void> _createConfidenceTriggers() async {
     await customStatement('''
@@ -90,9 +119,14 @@ class AppDatabase extends _$AppDatabase {
               accountEvidenceEntries.semanticCategory,
             );
           }
+          if (from < 4) {
+            await m.createTable(erasureJobs);
+            await m.createTable(erasureEvents);
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
         },
       );
 }
+

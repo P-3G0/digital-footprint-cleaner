@@ -5,6 +5,8 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'data/account_finding_repository.dart';
+import 'data/erasure_repository.dart';
+import 'presentation/smart_eraser/erasure_page.dart';
 import 'presentation/presentation_logo.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
@@ -338,6 +340,18 @@ class _HomeShellState extends State<HomeShell> {
               ],
             ),
             backgroundColor: _DfcPalette.nightBlue,
+            actions: [
+              if (widget.repository is DriftAccountFindingRepository)
+                IconButton(
+                  tooltip: 'Smart Eraser',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => ErasurePage(repository: ErasureRepository(
+                      (widget.repository as DriftAccountFindingRepository).database,
+                    )),
+                  )),
+                ),
+            ],
           ),
           body: Row(
             children: [
@@ -777,6 +791,16 @@ class _AccountsPageState extends State<AccountsPage> {
             onConfirm: () => _updateStatus(entry.value, FindingStatus.confirmed),
             onDismiss: () => _updateStatus(entry.value, FindingStatus.dismissed),
             onReset: () => _updateStatus(entry.value, FindingStatus.needsReview),
+            onErase: widget.repository is DriftAccountFindingRepository
+                ? () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => ErasurePage(
+                      repository: ErasureRepository(
+                        (widget.repository as DriftAccountFindingRepository).database,
+                      ),
+                      initialDomain: entry.value.primaryDomain,
+                    ),
+                  ))
+                : null,
           ),
       ],
     );
@@ -789,12 +813,14 @@ class _AccountFindingCard extends StatelessWidget {
     required this.onConfirm,
     required this.onDismiss,
     required this.onReset,
+    this.onErase,
   });
 
   final AccountFinding finding;
   final VoidCallback onConfirm;
   final VoidCallback onDismiss;
   final VoidCallback onReset;
+  final VoidCallback? onErase;
 
   Future<void> _openPublicSearch(BuildContext context) async {
     final query = '${finding.serviceName} ${finding.primaryDomain} account help privacy';
@@ -899,9 +925,9 @@ class _AccountFindingCard extends StatelessWidget {
                 label: const Text('Ricerca web'),
               ),
               TextButton.icon(
-                onPressed: () => _openDeletionSearch(context),
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('Come eliminare account'),
+                onPressed: onErase ?? () => _openDeletionSearch(context),
+                icon: const Icon(Icons.delete_outline),
+                label: Text(onErase != null ? 'ELIMINA · Smart Eraser' : 'Come eliminare account'),
               ),
             ]),
             const SizedBox(height: 6),
@@ -1599,3 +1625,4 @@ class PlaceholderPage extends StatelessWidget {
     );
   }
 }
+

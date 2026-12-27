@@ -7,7 +7,10 @@ from .storage import init_db, list_services, update_status
 from .gmail_scan import scan_gmail
 from .exporter import make_xlsx
 
+from .smart_eraser.routes import router as eraser_router
+
 app = FastAPI(title="Digital Footprint Cleaner")
+app.include_router(eraser_router)
 BASE = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 init_db()
@@ -74,3 +77,4 @@ def export():
     make_xlsx(path)
     return FileResponse(path, filename="digital_footprint_report.xlsx",
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
