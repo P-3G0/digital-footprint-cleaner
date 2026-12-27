@@ -19,8 +19,8 @@ void main() {
     await database.close();
   });
 
-  test('uses schema version 3', () {
-    expect(database.schemaVersion, 3);
+  test('uses schema version 4', () {
+    expect(database.schemaVersion, 4);
   });
 
   test('getAll returns an immutable empty list when no findings exist', () async {
