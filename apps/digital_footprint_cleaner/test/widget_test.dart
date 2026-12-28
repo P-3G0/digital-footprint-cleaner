@@ -1,5 +1,6 @@
 import 'dart:ui' show Size;
 import 'package:digital_footprint_cleaner/main.dart';
+import 'package:digital_footprint_cleaner/presentation/smart_eraser/erasure_page.dart';
 import 'package:digital_footprint_cleaner/data/android_gmail_authorization_provider.dart';
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
@@ -152,7 +153,12 @@ void main() {
     await tester.tap(eraserButton);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Smart Eraser'), findsOneWidget);
+    final eraserPage = find.byType(ErasurePage);
+    expect(eraserPage, findsOneWidget);
+    expect(
+      find.descendant(of: eraserPage, matching: find.text('Smart Eraser')),
+      findsOneWidget,
+    );
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Account').last);
