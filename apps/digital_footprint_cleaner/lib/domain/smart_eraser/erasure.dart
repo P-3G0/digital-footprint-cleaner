@@ -61,6 +61,7 @@ class ErasureRecipe {
       : name = json['name'] as String,
         domain = json['domain'] as String,
         guide = Uri.parse(json['guide'] as String),
+        action = json['action'] == null ? null : Uri.parse(json['action'] as String),
         procedure = json['procedure'] as String,
         policy = json['policy'] as String,
         highImpact = json['highImpact'] as bool,
@@ -74,11 +75,32 @@ class ErasureRecipe {
         !['unverified', 'prohibited'].contains(policy)) {
       throw const FormatException('Invalid bundled erasure recipe');
     }
+    final target = action;
+    if (target != null && (target.scheme != 'https' || target.userInfo.isNotEmpty ||
+        target.hasPort || (target.host != domain && !target.host.endsWith('.$domain')))) {
+      throw const FormatException('Invalid official action URL');
+    }
   }
+
+  // A local placeholder for a discovered service without a vetted procedure.
+  // Never launch the empty URI or invent a deletion/support address.
+  ErasureRecipe.unlisted(this.domain, this.name)
+      : guide = Uri(),
+        action = null,
+        procedure = 'Individua il canale privacy ufficiale e verifica il titolare del sito.',
+        policy = 'unverified',
+        highImpact = true,
+        emailConfirmation = false,
+        waitDays = null,
+        version = 0;
+
+  bool get hasOfficialGuide => version > 0;
 
   final String name;
   final String domain;
   final Uri guide;
+  final Uri? action;
+  Uri get startUri => action ?? guide;
   final String procedure;
   final String policy;
   final bool highImpact;

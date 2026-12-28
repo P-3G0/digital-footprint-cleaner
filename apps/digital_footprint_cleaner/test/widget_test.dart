@@ -14,7 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 Future<void> _enterApp(WidgetTester tester, AccountFindingRepository repository) async {
   await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
-  await tester.tap(find.text('Entra nell’app'));
+  expect(find.text('Entra nell’app'), findsNothing);
+  await tester.pump(const Duration(seconds: 3));
   await tester.pumpAndSettle();
 }
 
@@ -26,12 +27,12 @@ void main() {
     expect(find.text('Panoramica'), findsNWidgets(2));
     expect(find.text('Servizi individuati'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Continua'),
+      find.text('I miei servizi'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Continua'), findsOneWidget);
+    expect(find.text('I miei servizi'), findsOneWidget);
 
     await tester.tap(find.text('Scansione'));
     await tester.pumpAndSettle();
@@ -147,7 +148,7 @@ void main() {
     );
 
     await _enterApp(tester, repository);
-    expect(find.text('Versione 0.2.0 · modalità assistita'), findsOneWidget);
+    expect(find.text('Elimina account'), findsOneWidget);
     final eraserButton = find.byKey(const Key('dashboard-open-smart-eraser'));
     expect(eraserButton, findsOneWidget);
     await tester.tap(eraserButton);

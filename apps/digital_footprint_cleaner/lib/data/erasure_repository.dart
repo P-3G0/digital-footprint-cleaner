@@ -1,7 +1,9 @@
 import 'package:drift/drift.dart';
 
 import '../domain/smart_eraser/erasure.dart';
-import 'app_database.dart';
+import 'app_database.dart' hide AccountFinding;
+import '../domain/account_finding.dart';
+import 'account_finding_repository.dart';
 
 class ErasureRepository {
   ErasureRepository(this.database, {DateTime Function()? clock})
@@ -50,6 +52,41 @@ class ErasureRepository {
             ),
           );
       return id;
+    });
+  }
+
+  /// Prepares one job per discovered domain using a local identifier.
+  /// No network calls; all selected records are validated in the same transaction.
+  Future<List<int>> prepareFindings(
+    List<AccountFinding> selected,
+    List<ErasureRecipe> catalog, {
+    required bool ownershipConfirmed,
+    required bool impactAcknowledged,
+  }) async {
+    if (!ownershipConfirmed || !impactAcknowledged || selected.isEmpty) {
+      throw StateError('Conferma i servizi selezionati e le conseguenze.');
+    }
+    return database.transaction(() async {
+      final current = await DriftAccountFindingRepository(database).getAll();
+      final byId = {for (final finding in current) finding.id: finding};
+      final existing = await list();
+      final queued = existing.map((job) => job.domain).toSet();
+      final catalogByDomain = {for (final recipe in catalog) recipe.domain: recipe};
+      final ids = <int>[];
+      for (final item in selected) {
+        final stored = byId[item.id];
+        if (stored == null || stored.status == FindingStatus.dismissed ||
+            stored.primaryDomain != item.primaryDomain || stored.serviceName != item.serviceName) {
+          throw StateError('Un servizio selezionato non è più disponibile.');
+        }
+        final domain = stored.primaryDomain.toLowerCase().trim();
+        if (!queued.add(domain)) continue;
+        final recipe = catalogByDomain[domain] ?? ErasureRecipe.unlisted(domain, stored.serviceName);
+        final id = await prepare(recipe, 'servizio ${stored.id}',
+          ownershipConfirmed: true, impactAcknowledged: true);
+        ids.add(id);
+      }
+      return ids;
     });
   }
 

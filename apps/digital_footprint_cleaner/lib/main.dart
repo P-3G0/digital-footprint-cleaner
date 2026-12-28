@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
@@ -7,7 +7,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'data/account_finding_repository.dart';
 import 'data/erasure_repository.dart';
 import 'presentation/smart_eraser/erasure_page.dart';
-import 'presentation/presentation_logo.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
 import 'domain/mailbox_identity.dart';
@@ -110,7 +109,7 @@ class DigitalFootprintCleanerApp extends StatelessWidget {
           style: FilledButton.styleFrom(
             backgroundColor: _DfcPalette.violet,
             foregroundColor: _DfcPalette.nearWhite,
-            disabledBackgroundColor: _DfcPalette.magenta,
+            disabledBackgroundColor: _DfcPalette.cardBlue,
             disabledForegroundColor: _DfcPalette.paleLavender,
           ),
         ),
@@ -147,98 +146,44 @@ class AppIntroPage extends StatefulWidget {
 
 class _AppIntroPageState extends State<AppIntroPage> {
   bool _entered = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _entered = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     if (_entered) return HomeShell(repository: widget.repository);
-    final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      body: Container(
-        width: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [_DfcPalette.nightBlue, _DfcPalette.violet, _DfcPalette.blue, _DfcPalette.nightBlue],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: _DfcPalette.cardBlue,
-                        borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: _DfcPalette.magenta),
-                        boxShadow: [
-                          BoxShadow(
-                            color: colors.primary.withValues(alpha: 0.12),
-                            blurRadius: 36,
-                            spreadRadius: 2,
-                          ),
-                        ],
-                      ),
-                      child: Image.memory(
-                        base64Decode(presentationLogoBase64.replaceAll(RegExp(r'\s'), '')),
-                        width: 190,
-                        height: 190,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Icon(
-                          Icons.shield_moon_outlined,
-                          size: 120,
-                          color: colors.primary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 34),
-                    Text(
-                      'DIGITAL FOOTPRINT CLEANER',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Riprendi il controllo della tua identità digitale.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: _DfcPalette.paleLavender,
-                      ),
-                    ),
-                    const SizedBox(height: 42),
-                    SizedBox(
-                      width: 240,
-                      child: FilledButton.icon(
-                        onPressed: () => setState(() => _entered = true),
-                        icon: const Icon(Icons.arrow_forward),
-                        label: const Text('Entra nell’app'),
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 17),
-                          backgroundColor: colors.primary,
-                          foregroundColor: _DfcPalette.nightBlue,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      'SMART ERASER · v0.2.0',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: _DfcPalette.cyan,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Image.asset('assets/LUCIDEAS.png',
+                    width: 320, height: 320, fit: BoxFit.contain),
+                const SizedBox(height: 22),
+                Text('DIGITAL FOOTPRINT CLEANER',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                const SizedBox(height: 12),
+                const Text('SMART ERASER · v0.3.0', style: TextStyle(color: _DfcPalette.cyan)),
+              ],
             ),
           ),
         ),
@@ -270,11 +215,11 @@ class _HomeShellState extends State<HomeShell> {
           repository: widget.repository,
         );
 
-  void _openSmartEraser() {
+  void _openSmartEraser({bool queue = false}) {
     final repository = widget.repository;
     if (repository is! DriftAccountFindingRepository) return;
     Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ErasurePage(repository: ErasureRepository(repository.database)),
+      builder: (_) => ErasurePage(repository: ErasureRepository(repository.database), initialQueue: queue),
     ));
   }
 
@@ -288,7 +233,10 @@ class _HomeShellState extends State<HomeShell> {
         onOpenAccounts: () => setState(() => _selectedIndex = 1),
         onOpenScan: () => setState(() => _selectedIndex = 2),
         onOpenSmartEraser: widget.repository is DriftAccountFindingRepository
-            ? _openSmartEraser
+            ? () => _openSmartEraser()
+            : null,
+        onOpenQueue: widget.repository is DriftAccountFindingRepository
+            ? () => _openSmartEraser(queue: true)
             : null,
       ),
       AccountsPage(repository: widget.repository),
@@ -356,7 +304,7 @@ class _HomeShellState extends State<HomeShell> {
                 IconButton(
                   tooltip: 'Smart Eraser',
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: _openSmartEraser,
+                  onPressed: () => _openSmartEraser(),
                 ),
             ],
           ),
@@ -428,6 +376,7 @@ class DashboardPage extends StatefulWidget {
     required this.onOpenAccounts,
     required this.onOpenScan,
     this.onOpenSmartEraser,
+    this.onOpenQueue,
     super.key,
   });
 
@@ -435,6 +384,7 @@ class DashboardPage extends StatefulWidget {
   final VoidCallback onOpenAccounts;
   final VoidCallback onOpenScan;
   final VoidCallback? onOpenSmartEraser;
+  final VoidCallback? onOpenQueue;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -455,158 +405,65 @@ class _DashboardPageState extends State<DashboardPage> {
       future: _findingsFuture,
       builder: (context, snapshot) {
         final findings = snapshot.data ?? const <AccountFinding>[];
+        final active = findings.where((f) => f.status != FindingStatus.dismissed).length;
         final review = findings.where((f) => f.status == FindingStatus.needsReview).length;
-        final confirmed = findings.where((f) => f.status == FindingStatus.confirmed).length;
-        final excluded = findings.where((f) => f.status == FindingStatus.dismissed).length;
         final loading = snapshot.connectionState == ConnectionState.waiting;
         return ListView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(20),
           children: [
-            if (widget.onOpenSmartEraser != null) ...[
-              Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: _DfcPalette.cyan, width: 1.5),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.delete_sweep_outlined,
-                              color: _DfcPalette.cyan, size: 30),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text('Smart Eraser',
-                                style: Theme.of(context).textTheme.headlineSmall),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text('Versione 0.2.0 · modalità assistita',
-                          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                                color: _DfcPalette.cyan,
-                              )),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Prepara le richieste di cancellazione, consulta le procedure '
-                        'ufficiali dei servizi e segui lo stato delle operazioni.',
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        key: const Key('dashboard-open-smart-eraser'),
-                        onPressed: widget.onOpenSmartEraser,
-                        icon: const Icon(Icons.arrow_forward),
-                        label: const Text('Apri Smart Eraser'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-            ],
-            Text(
-              'La tua impronta digitale, sotto controllo.',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Qui trovi lo stato delle verifiche e puoi riprendere da dove eri rimasto.',
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 20),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                MetricCard(
-                  title: 'Servizi individuati',
-                  value: loading ? '…' : '${findings.length}',
-                  icon: Icons.language,
-                  iconColor: _DfcPalette.cyan,
-                  note: 'Indizi raccolti dalle fonti collegate',
-                ),
-                MetricCard(
-                  title: 'Da verificare',
-                  value: loading ? '…' : '$review',
-                  icon: Icons.fact_check_outlined,
-                  iconColor: _DfcPalette.magenta,
-                  note: 'Richiedono una tua decisione',
-                ),
-                MetricCard(
-                  title: 'Confermati',
-                  value: loading ? '…' : '$confirmed',
-                  icon: Icons.verified_outlined,
-                  iconColor: _DfcPalette.blue,
-                  note: '$excluded esclusi',
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Continua', style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Controlla i servizi individuati oppure avvia una nuova scansione Gmail. '
-                      'La scansione parte solo dopo il tuo consenso esplicito.',
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.icon(
-                          key: const Key('dashboard-open-accounts'),
-                          onPressed: widget.onOpenAccounts,
-                          icon: const Icon(Icons.language),
-                          label: const Text('Rivedi account'),
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('dashboard-open-scan'),
-                          onPressed: widget.onOpenScan,
-                          icon: const Icon(Icons.manage_search),
-                          label: const Text('Nuova scansione'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            Text('La tua impronta digitale', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text('Trova, controlla ed elimina gli account che non usi.', style: Theme.of(context).textTheme.bodyLarge),
             const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.privacy_tip_outlined, color: _DfcPalette.cyan),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Privacy: durante la scansione l’app legge localmente mittenti e link nei messaggi '
-                        'per individuare servizi. Testi, URL completi e token non vengono inviati al backend. '
-                        'La scansione non rimuove account dai servizi esterni.',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            Card(child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(loading ? '…' : '$active', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: _DfcPalette.cyan)),
+                  const Text('Servizi individuati'),
+                ])),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(loading ? '…' : '$review', style: Theme.of(context).textTheme.headlineMedium),
+                  const Text('Da verificare'),
+                ])),
+              ]),
+            )),
+            const SizedBox(height: 18),
+            _HomeAction(
+              key: const Key('dashboard-open-scan'),
+              icon: Icons.manage_search,
+              title: 'Trova account',
+              description: 'Scansiona Gmail per individuare servizi collegati.',
+              onTap: widget.onOpenScan,
             ),
-            if (snapshot.hasError)
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
-                child: Text('Non è stato possibile caricare il riepilogo locale.'),
+            _HomeAction(
+              key: const Key('dashboard-open-accounts'),
+              icon: Icons.language,
+              title: 'I miei servizi',
+              description: 'Controlla i risultati, conferma o escludi i servizi.',
+              onTap: widget.onOpenAccounts,
+            ),
+            if (widget.onOpenSmartEraser != null)
+              _HomeAction(
+                key: const Key('dashboard-open-smart-eraser'),
+                icon: Icons.delete_sweep_outlined,
+                title: 'Elimina account',
+                description: 'Seleziona più servizi e avvia le procedure di eliminazione.',
+                onTap: widget.onOpenSmartEraser!,
+                highlight: true,
               ),
+            if (widget.onOpenQueue != null)
+              _HomeAction(
+                icon: Icons.schedule,
+                title: 'Stato eliminazioni',
+                description: 'Riprendi le procedure, registra conferme ed esiti.',
+                onTap: widget.onOpenQueue!,
+              ),
+            const SizedBox(height: 12),
+            const Text('Le operazioni esterne richiedono la tua autorizzazione. I risultati restano sul dispositivo.', style: TextStyle(color: _DfcPalette.paleLavender)),
+            const SizedBox(height: 12),
+            const Text('v0.3.0', style: TextStyle(color: _DfcPalette.cyan)),
+            if (snapshot.hasError) const Text('Impossibile caricare il riepilogo locale.'),
           ],
         );
       },
@@ -614,44 +471,28 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 }
 
-class MetricCard extends StatelessWidget {
-  const MetricCard({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.iconColor,
-    required this.note,
-    super.key,
-  });
-
-  final String title;
-  final String value;
+class _HomeAction extends StatelessWidget {
+  const _HomeAction({required this.icon, required this.title, required this.description,
+    required this.onTap, this.highlight = false, super.key});
   final IconData icon;
-  final Color iconColor;
-  final String note;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 260,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 28, color: iconColor),
-              const SizedBox(height: 14),
-              Text(value,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      )),
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Text(note, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
-        ),
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: highlight ? _DfcPalette.cyan : _DfcPalette.cardBlue)),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        leading: Icon(icon, color: _DfcPalette.cyan, size: 30),
+        title: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        subtitle: Text(description),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
       ),
     );
   }
@@ -733,6 +574,19 @@ class _AccountsPageState extends State<AccountsPage> {
       padding: const EdgeInsets.all(20),
       children: [
         Text('Servizi individuati', style: Theme.of(context).textTheme.headlineSmall),
+        if (widget.repository is DriftAccountFindingRepository && _findings.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: FilledButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => ErasurePage(repository: ErasureRepository(
+                  (widget.repository as DriftAccountFindingRepository).database,
+                )),
+              )),
+              icon: const Icon(Icons.checklist),
+              label: const Text('Seleziona account da eliminare'),
+            ),
+          ),
         if (widget.scanResult case final result?)
           Card(
             margin: const EdgeInsets.only(top: 12, bottom: 12),
@@ -832,7 +686,7 @@ class _AccountsPageState extends State<AccountsPage> {
         if (_findings.isEmpty)
           const Card(child: Padding(
             padding: EdgeInsets.all(20),
-            child: Text('Nessun risultato ancora. La funzione di scansione Gmail è in fase di sviluppo.'),
+            child: Text('Nessun servizio trovato. Avvia la scansione dalla sezione Scansione.'),
           ))
         else if (visibleFindings.isEmpty)
           const Card(child: Padding(
@@ -845,7 +699,7 @@ class _AccountsPageState extends State<AccountsPage> {
             onConfirm: () => _updateStatus(entry.value, FindingStatus.confirmed),
             onDismiss: () => _updateStatus(entry.value, FindingStatus.dismissed),
             onReset: () => _updateStatus(entry.value, FindingStatus.needsReview),
-            onErase: widget.repository is DriftAccountFindingRepository
+            onErase: widget.repository is DriftAccountFindingRepository && entry.value.status != FindingStatus.dismissed
                 ? () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => ErasurePage(
                       repository: ErasureRepository(
@@ -981,7 +835,7 @@ class _AccountFindingCard extends StatelessWidget {
               TextButton.icon(
                 onPressed: onErase ?? () => _openDeletionSearch(context),
                 icon: const Icon(Icons.delete_outline),
-                label: Text(onErase != null ? 'ELIMINA · Smart Eraser' : 'Come eliminare account'),
+                label: Text(onErase != null ? 'Seleziona per eliminare' : 'Come eliminare account'),
               ),
             ]),
             const SizedBox(height: 6),

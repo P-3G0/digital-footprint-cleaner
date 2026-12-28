@@ -72,7 +72,8 @@
     "waitDays": null,
     "version": 1,
     "reviewed": "2026-12-28",
-    "apiNote": "https://www.reddit.com/dev/api"
+    "apiNote": "https://www.reddit.com/dev/api",
+    "action": "https://www.reddit.com/settings/account"
   },
   {
     "domain": "discord.com",
@@ -102,7 +103,8 @@
     "waitDays": 7,
     "version": 1,
     "reviewed": "2026-12-28",
-    "apiNote": "https://developer.spotify.com/documentation/open-access/reference/unlink-user (unlink, non cancellazione)"
+    "apiNote": "https://developer.spotify.com/documentation/open-access/reference/unlink-user (unlink, non cancellazione)",
+    "action": "https://www.spotify.com/account/close/"
   },
   {
     "domain": "twitch.tv",
@@ -177,7 +179,8 @@
     "waitDays": null,
     "version": 1,
     "reviewed": "2026-12-28",
-    "apiNote": "https://developers.booking.com/ (API partner)"
+    "apiNote": "https://developers.booking.com/ (API partner)",
+    "action": "https://www.booking.com/content/dsar.en-gb.html"
   },
   {
     "domain": "airbnb.com",

@@ -1,4 +1,6 @@
-import 'package:digital_footprint_cleaner/data/app_database.dart';
+import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
+import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
+import 'package:digital_footprint_cleaner/domain/account_finding.dart';
 import 'package:digital_footprint_cleaner/data/erasure_repository.dart';
 import 'package:digital_footprint_cleaner/domain/smart_eraser/erasure.dart';
 import 'package:drift/native.dart';
@@ -34,5 +36,36 @@ void main() {
     await repo.forget(id);
     expect(await repo.history(id), isEmpty);
     expect(await repo.list(), hasLength(1));
+  });
+
+  test('batch uses stored findings without aliases, skips duplicates and rejects exclusions', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final findings = DriftAccountFindingRepository(db);
+    final erasure = ErasureRepository(db);
+    final catalog = await loadErasureCatalog();
+    for (final domain in ['spotify.com', 'unknown.example', 'excluded.example']) {
+      await findings.add(AccountFinding(
+        serviceName: domain, primaryDomain: domain, category: 'Test',
+        confidence: 0.9, evidence: const [],
+        status: domain == 'excluded.example' ? FindingStatus.dismissed : FindingStatus.confirmed,
+      ));
+    }
+    final all = await findings.getAll();
+    final selected = all.where((f) => f.status != FindingStatus.dismissed).toList();
+    await expectLater(erasure.prepareFindings(selected, catalog,
+        ownershipConfirmed: false, impactAcknowledged: true), throwsStateError);
+    await expectLater(erasure.prepareFindings(all, catalog,
+        ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
+    expect(await erasure.list(), isEmpty);
+    final ids = await erasure.prepareFindings(selected, catalog,
+        ownershipConfirmed: true, impactAcknowledged: true);
+    expect(ids, hasLength(2));
+    final jobs = await erasure.list();
+    expect(jobs.map((j) => j.domain), containsAll(['spotify.com', 'unknown.example']));
+    expect(jobs.every((j) => j.state == ErasureState.prepared.name), isTrue);
+    expect(jobs.firstWhere((j) => j.domain == 'unknown.example').recipeVersion, 0);
+    expect(await erasure.prepareFindings(selected, catalog,
+        ownershipConfirmed: true, impactAcknowledged: true), isEmpty);
   });
 }

@@ -1,7 +1,7 @@
 name: digital_footprint_cleaner
 description: A privacy-first digital footprint manager.
 publish_to: 'none'
-version: 0.2.0+2
+version: 0.3.0+3
 
 environment:
   sdk: '>=3.8.0 <4.0.0'
@@ -29,4 +29,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/erasure_catalog.json
+    - assets/LUCIDEAS.png
 
