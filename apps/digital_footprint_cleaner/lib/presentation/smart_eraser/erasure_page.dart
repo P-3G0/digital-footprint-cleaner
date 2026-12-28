@@ -364,7 +364,12 @@ class _ErasurePageState extends State<ErasurePage> {
               child: FilledButton.icon(
                 key: const Key('start-batch-erasure'),
                 onPressed: _selected.isEmpty || _saving ? null : _startBatch,
-                icon: const Icon(Icons.delete_sweep_outlined),
+                icon: _saving
+                    ? const SizedBox(
+                        width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_sweep_outlined),
                 label: Text(_saving ? 'Preparazione in corso…' : 'Avvia eliminazione (${_selected.length})'),
               ),
             ))

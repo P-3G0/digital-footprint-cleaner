@@ -3,7 +3,6 @@ import 'package:drift/drift.dart';
 import '../domain/smart_eraser/erasure.dart';
 import 'app_database.dart' hide AccountFinding;
 import '../domain/account_finding.dart';
-import 'account_finding_repository.dart';
 
 class ErasureRepository {
   ErasureRepository(this.database, {DateTime Function()? clock})
@@ -27,32 +26,35 @@ class ErasureRepository {
       throw StateError('Conferma proprietà e conseguenze.');
     }
     final alias = normalizeAccountLabel(label);
-    return database.transaction(() async {
-      final existing = await (database.select(database.erasureJobs)
-            ..where((t) =>
-                t.domain.equals(recipe.domain) & t.accountLabel.equals(alias)))
-          .getSingleOrNull();
-      if (existing != null) return existing.id;
-      final now = _clock().toUtc();
-      final id = await database.into(database.erasureJobs).insert(
-            ErasureJobsCompanion.insert(
-              domain: recipe.domain,
-              accountLabel: alias,
-              recipeVersion: recipe.version,
-              state: ErasureState.prepared.name,
-              consentAt: now,
-              updatedAt: now,
-            ),
-          );
-      await database.into(database.erasureEvents).insert(
-            ErasureEventsCompanion.insert(
-              jobId: id,
-              state: ErasureState.prepared.name,
-              createdAt: now,
-            ),
-          );
-      return id;
-    });
+    return database.transaction(() => _prepareInTransaction(recipe, alias));
+  }
+
+  /// Must be called within the enclosing write transaction.
+  Future<int> _prepareInTransaction(ErasureRecipe recipe, String alias) async {
+    final existing = await (database.select(database.erasureJobs)
+          ..where((t) =>
+              t.domain.equals(recipe.domain) & t.accountLabel.equals(alias)))
+        .getSingleOrNull();
+    if (existing != null) return existing.id;
+    final now = _clock().toUtc();
+    final id = await database.into(database.erasureJobs).insert(
+          ErasureJobsCompanion.insert(
+            domain: recipe.domain,
+            accountLabel: alias,
+            recipeVersion: recipe.version,
+            state: ErasureState.prepared.name,
+            consentAt: now,
+            updatedAt: now,
+          ),
+        );
+    await database.into(database.erasureEvents).insert(
+          ErasureEventsCompanion.insert(
+            jobId: id,
+            state: ErasureState.prepared.name,
+            createdAt: now,
+          ),
+        );
+    return id;
   }
 
   /// Prepares one job per discovered domain using a local identifier.
@@ -67,7 +69,7 @@ class ErasureRepository {
       throw StateError('Conferma i servizi selezionati e le conseguenze.');
     }
     return database.transaction(() async {
-      final current = await DriftAccountFindingRepository(database).getAll();
+      final current = await database.select(database.accountFindings).get();
       final byId = {for (final finding in current) finding.id: finding};
       final existing = await list();
       final queued = existing.map((job) => job.domain).toSet();
@@ -82,8 +84,7 @@ class ErasureRepository {
         final domain = stored.primaryDomain.toLowerCase().trim();
         if (!queued.add(domain)) continue;
         final recipe = catalogByDomain[domain] ?? ErasureRecipe.unlisted(domain, stored.serviceName);
-        final id = await prepare(recipe, 'servizio ${stored.id}',
-          ownershipConfirmed: true, impactAcknowledged: true);
+        final id = await _prepareInTransaction(recipe, normalizeAccountLabel('servizio ${stored.id}'));
         ids.add(id);
       }
       return ids;

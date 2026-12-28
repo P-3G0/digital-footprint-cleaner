@@ -40,8 +40,18 @@ void main() {
       await tester.tap(find.text('Avvia eliminazione (2)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Conferma e avvia'));
+      // SQLite runs in a background isolate on Android. A settled animation
+      // does not imply the database transaction has completed.
+      final queue = find.text('Coda di cancellazione');
+      final failure = find.text('Non è stato possibile avviare le procedure. Riprova.');
+      final reloadFailure = find.text('Impossibile caricare il catalogo o la coda locale.');
+      for (var attempt = 0; attempt < 100 && queue.evaluate().isEmpty; attempt++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(failure, findsNothing, reason: 'Batch transaction failed');
+        expect(reloadFailure, findsNothing, reason: 'Queue reload failed');
+      }
+      expect(queue, findsOneWidget);
       await tester.pumpAndSettle();
-      expect(find.text('Coda di cancellazione'), findsOneWidget);
       final jobs = await ErasureRepository(database).list();
       expect(jobs.where((j) => j.domain.startsWith('batch-')), hasLength(2));
       expect(jobs.every((j) => j.state == 'prepared'), isTrue);
