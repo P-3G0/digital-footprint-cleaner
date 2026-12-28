@@ -230,7 +230,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                     ),
                     const SizedBox(height: 18),
                     Text(
-                      'Privacy first · Analisi controllata · Dati locali',
+                      'SMART ERASER · v0.2.0',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: _DfcPalette.cyan,
@@ -270,6 +270,14 @@ class _HomeShellState extends State<HomeShell> {
           repository: widget.repository,
         );
 
+  void _openSmartEraser() {
+    final repository = widget.repository;
+    if (repository is! DriftAccountFindingRepository) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ErasurePage(repository: ErasureRepository(repository.database)),
+    ));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -279,6 +287,9 @@ class _HomeShellState extends State<HomeShell> {
         repository: widget.repository,
         onOpenAccounts: () => setState(() => _selectedIndex = 1),
         onOpenScan: () => setState(() => _selectedIndex = 2),
+        onOpenSmartEraser: widget.repository is DriftAccountFindingRepository
+            ? _openSmartEraser
+            : null,
       ),
       AccountsPage(repository: widget.repository),
       ScanPage(
@@ -345,11 +356,7 @@ class _HomeShellState extends State<HomeShell> {
                 IconButton(
                   tooltip: 'Smart Eraser',
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => ErasurePage(repository: ErasureRepository(
-                      (widget.repository as DriftAccountFindingRepository).database,
-                    )),
-                  )),
+                  onPressed: _openSmartEraser,
                 ),
             ],
           ),
@@ -420,12 +427,14 @@ class DashboardPage extends StatefulWidget {
     required this.repository,
     required this.onOpenAccounts,
     required this.onOpenScan,
+    this.onOpenSmartEraser,
     super.key,
   });
 
   final AccountFindingRepository repository;
   final VoidCallback onOpenAccounts;
   final VoidCallback onOpenScan;
+  final VoidCallback? onOpenSmartEraser;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -453,6 +462,51 @@ class _DashboardPageState extends State<DashboardPage> {
         return ListView(
           padding: const EdgeInsets.all(24),
           children: [
+            if (widget.onOpenSmartEraser != null) ...[
+              Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: _DfcPalette.cyan, width: 1.5),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.delete_sweep_outlined,
+                              color: _DfcPalette.cyan, size: 30),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text('Smart Eraser',
+                                style: Theme.of(context).textTheme.headlineSmall),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text('Versione 0.2.0 · modalità assistita',
+                          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                color: _DfcPalette.cyan,
+                              )),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Prepara le richieste di cancellazione, consulta le procedure '
+                        'ufficiali dei servizi e segui lo stato delle operazioni.',
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        key: const Key('dashboard-open-smart-eraser'),
+                        onPressed: widget.onOpenSmartEraser,
+                        icon: const Icon(Icons.arrow_forward),
+                        label: const Text('Apri Smart Eraser'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
             Text(
               'La tua impronta digitale, sotto controllo.',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(

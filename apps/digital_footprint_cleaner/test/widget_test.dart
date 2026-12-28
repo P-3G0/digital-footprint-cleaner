@@ -146,6 +146,15 @@ void main() {
     );
 
     await _enterApp(tester, repository);
+    expect(find.text('Versione 0.2.0 · modalità assistita'), findsOneWidget);
+    final eraserButton = find.byKey(const Key('dashboard-open-smart-eraser'));
+    expect(eraserButton, findsOneWidget);
+    await tester.tap(eraserButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Smart Eraser'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Account').last);
     await tester.pumpAndSettle();
 

@@ -1,3 +1,5 @@
+import 'package:digital_footprint_cleaner/main.dart';
+import 'package:flutter/material.dart' show SizedBox;
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
 import 'package:digital_footprint_cleaner/domain/account_finding.dart';
@@ -6,6 +8,27 @@ import 'package:integration_test/integration_test.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('exposes the Smart Eraser entry and local queue on Android',
+      (WidgetTester tester) async {
+    final database = AppDatabase.defaults();
+    try {
+      await tester.pumpWidget(DigitalFootprintCleanerApp(
+        repository: DriftAccountFindingRepository(database),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('SMART ERASER · v0.2.0'), findsOneWidget);
+      await tester.tap(find.text('Entra nell’app'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apri Smart Eraser'));
+      await tester.pumpAndSettle();
+      expect(find.text('Coda di cancellazione'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await database.close();
+    }
+  });
+
 
   testWidgets('persists findings across Android database reopen',
       (WidgetTester tester) async {
