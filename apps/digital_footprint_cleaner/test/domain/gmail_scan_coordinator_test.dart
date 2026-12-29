@@ -381,4 +381,28 @@ void main() {
     expect(await repository.getAll(), isEmpty);
   });
 
+
+  test('persists a partial interrupted batch and reports final processing stages', () async {
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(
+      scanner: FakeGmailSenderMetadataScanner(const GmailSenderScanBatch(
+        scannedMessageCount: 400,
+        senderDomains: [GmailSenderDomainAggregate(domain: 'example.test', messageCount: 1)],
+        truncated: true,
+        interrupted: true,
+      )),
+      classifier: classifier,
+      repository: repository,
+    );
+    final phases = <GmailScanPhase>[];
+    final result = (await coordinator.scan(
+      verifiedEmail: 'owner@example.test',
+      onProgress: (progress) => phases.add(progress.phase),
+    ))!;
+    expect(result.scannedMessageCount, 400);
+    expect(result.interrupted, isTrue);
+    expect(result.truncated, isTrue);
+    expect(await repository.getAll(), hasLength(1));
+    expect(phases, [GmailScanPhase.classifying, GmailScanPhase.saving]);
+  });
 }

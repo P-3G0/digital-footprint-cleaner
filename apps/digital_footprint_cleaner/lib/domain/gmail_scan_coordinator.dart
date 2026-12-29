@@ -3,16 +3,20 @@ import 'account_finding.dart';
 import '../data/account_finding_repository.dart';
 
 /// Live, privacy-minimized progress for an explicit Gmail content scan.
+enum GmailScanPhase { reading, classifying, saving }
+
 class GmailScanProgress {
   const GmailScanProgress({
     required this.scannedMessageCount,
     required this.distinctDomainCount,
     this.estimatedMessageCount,
+    this.phase = GmailScanPhase.reading,
   });
 
   final int scannedMessageCount;
   final int? estimatedMessageCount;
   final int distinctDomainCount;
+  final GmailScanPhase phase;
 }
 
 typedef GmailScanProgressCallback = void Function(GmailScanProgress progress);
@@ -68,6 +72,7 @@ class GmailSenderScanBatch {
     this.linkDomains = const [],
     this.semanticSignals = const [],
     this.truncated = false,
+    this.interrupted = false,
   });
 
   final int scannedMessageCount;
@@ -75,6 +80,7 @@ class GmailSenderScanBatch {
   final List<GmailLinkDomainAggregate> linkDomains;
   final List<GmailSemanticSignalAggregate> semanticSignals;
   final bool truncated;
+  final bool interrupted;
 }
 
 /// Platform boundary. Implementations must request Gmail read-only access
@@ -94,6 +100,7 @@ class GmailScanResult {
     required this.matchedFindings,
     required this.newFindingsCount,
     required this.truncated,
+    this.interrupted = false,
   });
 
   final int scannedMessageCount;
@@ -103,6 +110,7 @@ class GmailScanResult {
   final List<AccountFinding> matchedFindings;
   final int newFindingsCount;
   final bool truncated;
+  final bool interrupted;
 
   int get recognizedServiceCount => matchedFindings
       .where((finding) =>
@@ -183,6 +191,9 @@ class GmailScanCoordinator {
       throw StateError('The Gmail scanner returned an invalid message count.');
     }
 
+    final domainCount = {...batch.senderDomains.map((a) => a.domain), ...batch.linkDomains.map((a) => a.domain)}.length;
+    onProgress?.call(GmailScanProgress(scannedMessageCount: batch.scannedMessageCount,
+      distinctDomainCount: domainCount, phase: GmailScanPhase.classifying));
     final evidence = <AccountEvidence>[];
     final observedDomains = <String>{};
     var aggregatedMessageCount = 0;
@@ -322,6 +333,8 @@ class GmailScanCoordinator {
       );
     }
 
+    onProgress?.call(GmailScanProgress(scannedMessageCount: batch.scannedMessageCount,
+      distinctDomainCount: domainCount, phase: GmailScanPhase.saving));
     final existing = await _repository.getAll();
     final existingByDomain = {
       for (final finding in existing) finding.primaryDomain.toLowerCase(): finding,
@@ -357,6 +370,7 @@ class GmailScanCoordinator {
       matchedFindings: List<AccountFinding>.unmodifiable(resultFindings),
       newFindingsCount: inserted,
       truncated: batch.truncated,
+      interrupted: batch.interrupted,
     );
   }
 
@@ -376,7 +390,7 @@ class GmailScanCoordinator {
 
   String? _normalizeDomain(String input) {
     var host = input.trim().toLowerCase();
-    if (host.startsWith('www.')) host = host.substring(4);
+    while (host.startsWith('www.')) host = host.substring(4);
     if (host.isEmpty || host.length > 253) return null;
     final labels = host.split('.');
     if (labels.length < 2 ||

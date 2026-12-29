@@ -38,6 +38,7 @@ internal class GmailSenderMetadataReader(
         val linkDomains: List<DomainAggregate>,
         val semanticSignals: List<SemanticAggregate>,
         val truncated: Boolean,
+        val interrupted: Boolean = false,
     )
 
     fun scan(
@@ -60,7 +61,9 @@ internal class GmailSenderMetadataReader(
         var pageToken: String? = null
         var hasMore = false
         var estimatedTotal: Int? = null
+        var interrupted = false
 
+        try {
         while (scanned < maxMessages) {
             val pageSize = minOf(100, maxMessages - scanned)
             val params = linkedMapOf(
@@ -91,7 +94,9 @@ internal class GmailSenderMetadataReader(
 
             // Gmail counts every inner request against quota and can throttle
             // bursts inside a batch. Keep batches very small and pace them below.
-            for (metadata in getMetadataBatch(messageIds, accessToken)) {
+            val chunks = messageIds.chunked(BATCH_SIZE)
+            for ((chunkIndex, chunk) in chunks.withIndex()) {
+            for (metadata in getMetadataBatch(chunk, accessToken)) {
                 scanned++
                 val domain = extractSenderDomain(metadata)
                 val internalDate = metadata.optString("internalDate").toLongOrNull()
@@ -131,10 +136,27 @@ internal class GmailSenderMetadataReader(
                 }
                 onProgress(scanned, estimatedTotal, (aggregates.keys + linkAggregates.keys).size)
             }
+            // Report results after every small batch, not after all 100 IDs.
+            if (chunkIndex < chunks.lastIndex) {
+                try { Thread.sleep(BATCH_INTERVAL_MILLIS) }
+                catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw GmailMetadataRequestException("message_metadata", null)
+                }
+            }
+            }
 
             pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
             hasMore = pageToken != null
             if (pageToken == null) break
+        }
+        } catch (error: GmailMetadataRequestException) {
+            val status = error.httpStatus
+            // Preserve only data genuinely processed before a transient failure.
+            // Authorization/permission errors still fail closed.
+            if (scanned == 0 || (status != null && !isRetryable(status, error.safeReason))) throw error
+            interrupted = true
+            hasMore = true
         }
 
         return ScanBatch(
@@ -149,6 +171,7 @@ internal class GmailSenderMetadataReader(
                 SemanticAggregate(key.first, key.second, value.count, value.latest)
             },
             truncated = hasMore,
+            interrupted = interrupted,
         )
     }
 
@@ -318,7 +341,8 @@ internal class GmailSenderMetadataReader(
                 ?: continue
             val domain = address.substringAfterLast('@').trim().trimEnd('>')
                 .lowercase(Locale.ROOT)
-            if (isValidDomain(domain)) return domain
+            val canonical = canonicalDomain(domain)
+            if (isValidDomain(canonical)) return canonical
         }
         return null
     }
@@ -397,7 +421,7 @@ internal class GmailSenderMetadataReader(
                     else try { java.net.URLDecoder.decode(item.substringAfter('='), Charsets.UTF_8.name()) } catch (_: Exception) { null }
                 }
                 if (!destination.isNullOrBlank() && (destination.startsWith("https://") || destination.startsWith("http://"))) candidate = destination
-                val host = try { URL(candidate).host.lowercase(Locale.ROOT).removePrefix("www.") } catch (_: Exception) { continue }
+                val host = try { canonicalDomain(URL(candidate).host.lowercase(Locale.ROOT)) } catch (_: Exception) { continue }
                 if (isValidDomain(host) && !isTrackingDomain(host)) found.add(host)
             }
         }
@@ -420,14 +444,17 @@ internal class GmailSenderMetadataReader(
     private fun isTrackingDomain(domain: String): Boolean =
         TRACKING_DOMAIN_SUFFIXES.any { domain == it || domain.endsWith(".$it") }
 
+    private fun canonicalDomain(input: String): String {
+        var host = input
+        while (host.startsWith("www.")) host = host.removePrefix("www.")
+        return host
+    }
+
     private fun isValidDomain(domain: String): Boolean {
         if (domain.isBlank() || domain.length > 253) return false
         val labels = domain.split('.')
         return labels.size >= 2 && labels.all { label ->
-            label.length in 1..63 &&
-                label.first().isLetterOrDigit() &&
-                label.last().isLetterOrDigit() &&
-                label.all { it.isLetterOrDigit() || it == '-' }
+            label.matches(DOMAIN_LABEL_REGEX)
         }
     }
 
@@ -475,12 +502,7 @@ internal class GmailSenderMetadataReader(
                     (status == HttpURLConnection.HTTP_FORBIDDEN &&
                         rawReason != null && rawReason in RETRYABLE_ERROR_REASONS)
                 if (retryable && attempt < MAX_RETRY_ATTEMPTS) {
-                    val retryAfter = connection.getHeaderField("Retry-After")
-                        ?.trim()
-                        ?.toLongOrNull()
-                        ?.coerceAtLeast(0L)
-                    retryDelayMillis = retryAfter?.times(1000L)
-                        ?: (INITIAL_BACKOFF_MILLIS * (1L shl attempt))
+                    retryDelayMillis = retryDelay(connection.getHeaderField("Retry-After"), attempt)
                 } else {
                     throw GmailMetadataRequestException(stage, status, safeReason)
                 }
@@ -536,6 +558,7 @@ internal class GmailSenderMetadataReader(
         )
         const val MESSAGES_URL =
             "https://gmail.googleapis.com/gmail/v1/users/me/messages"
+        val DOMAIN_LABEL_REGEX = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
         val EMAIL_REGEX = Regex("<([^<>\\s]+@[^<>\\s]+)>")
         val SAFE_ERROR_REASONS = setOf(
             "rateLimitExceeded",

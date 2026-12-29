@@ -182,7 +182,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800, letterSpacing: 0.8)),
                 const SizedBox(height: 12),
-                const Text('SMART ERASER · v0.3.0', style: TextStyle(color: _DfcPalette.cyan)),
+                const Text('SMART ERASER · v0.3.1', style: TextStyle(color: _DfcPalette.cyan)),
               ],
             ),
           ),
@@ -601,7 +601,7 @@ class _AccountsPageState extends State<AccountsPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Scansione completata',
+                          result.interrupted ? 'Scansione parziale' : 'Scansione completata',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
@@ -612,7 +612,10 @@ class _AccountsPageState extends State<AccountsPage> {
                   Text('Servizi riconosciuti: ${result.recognizedServiceCount}'),
                   Text('Domini da verificare: ${result.unclassifiedDomainCount}'),
                   Text('Nuovi elementi aggiunti: ${result.newFindingsCount}'),
-                  if (result.truncated) ...[
+                  if (result.interrupted) ...[
+                    const SizedBox(height: 8),
+                    const Text('Connessione o risposta Gmail interrotta. I risultati già elaborati sono stati salvati; la scansione non è completa.', style: TextStyle(color: _DfcPalette.cyan)),
+                  ] else if (result.truncated) ...[
                     const SizedBox(height: 8),
                     const Text(
                       'Limite raggiunto: sono stati analizzati al massimo 500 messaggi. '
@@ -1078,7 +1081,7 @@ class _ScanPageState extends State<ScanPage> {
         _scanResult = result;
         _message = result == null
             ? 'Scansione annullata. Nessun risultato è stato salvato.'
-            : 'Scansione completata: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi elementi individuati.';
+            : '${result.interrupted ? 'Scansione parziale' : 'Scansione completata'}: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi elementi individuati.';
         _isError = false;
       });
     } on PlatformException catch (error) {
@@ -1100,18 +1103,20 @@ class _ScanPageState extends State<ScanPage> {
         'account_mismatch',
         'gmail_scan_failed',
         'gmail_scan_unexpected_error',
+        'invalid_scan_response',
       };
       final code = safeCodes.contains(error.code) ||
               diagnosticCode.hasMatch(error.code)
           ? error.code
           : 'scan_error';
       setState(() {
-        _message = 'Scansione non completata (codice: $code). Nessun risultato parziale è stato salvato.';
+        _message = 'Scansione non completata (codice: $code). Controlla I miei servizi per eventuali risultati già salvati.';
         _isError = true;
       });
-    } on Exception catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() { _message = 'Scansione non completata. Nessun risultato parziale è stato salvato.'; _isError = true; });
+      final code = error is StateError ? 'scan_validation_or_storage' : 'scan_internal_error';
+      setState(() { _message = 'Scansione non completata (codice: $code). Controlla I miei servizi per eventuali risultati già salvati.'; _isError = true; });
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -1336,7 +1341,7 @@ class _ScanPageState extends State<ScanPage> {
                     const SizedBox(height: 8),
                     const Text(
                       'Google ha confermato il consenso gmail.readonly e la corrispondenza della casella. '
-                      'Il token non viene salvato: nessuna email è stata letta e la scansione non è stata avviata.',
+                      'Il token non viene salvato. L’accesso è limitato alla lettura.',
                     ),
                     const SizedBox(height: 10),
                     const SizedBox(height: 12),
@@ -1351,11 +1356,11 @@ class _ScanPageState extends State<ScanPage> {
                       key: const Key('gmail-sender-scan-button'),
                       onPressed: _isBusy || widget.onScanGmail == null ? null : _scanGmail,
                       icon: const Icon(Icons.manage_search),
-                      label: const Text('Avvia scansione Gmail'),
+                      label: Text(_isBusy ? 'Attendi…' : 'Avvia scansione Gmail'),
                     ),
                     if (_scanResult != null) ...[
                       const SizedBox(height: 12),
-                      Text('Email analizzate: ${_scanResult!.scannedMessageCount}${_scanResult!.truncated ? ' (limite raggiunto)' : ''}'),
+                      Text('Email analizzate: ${_scanResult!.scannedMessageCount}${_scanResult!.interrupted ? ' (risultati parziali)' : _scanResult!.truncated ? ' (limite raggiunto)' : ''}'),
                       Text('Servizi riconosciuti: ${_scanResult!.recognizedServiceCount} · Domini da verificare: ${_scanResult!.unclassifiedDomainCount}'),
                       for (final finding in _scanResult!.matchedFindings)
                         ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.language), title: Text(finding.serviceName), subtitle: Text(finding.primaryDomain), trailing: Text('${(finding.confidence * 100).round()}%')),
@@ -1394,8 +1399,7 @@ class _ScanPageState extends State<ScanPage> {
                     _gmailGrant == null
                         ? 'Questo conferma soltanto l’identità Google. '
                             'L’accesso Gmail e la scansione richiederanno un’autorizzazione separata.'
-                        : 'Identità Google e consenso Gmail sono stati verificati separatamente. '
-                            'La scansione non è stata avviata.',
+                        : 'Identità Google e consenso Gmail sono stati verificati separatamente.',
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
@@ -1442,17 +1446,20 @@ class _GmailScanProgressCard extends StatelessWidget {
               children: [
                 Icon(Icons.radar, color: colors.secondary),
                 const SizedBox(width: 8),
-                Text(failed ? 'Scansione interrotta' : 'Scansione in corso',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const Spacer(),
-                Text(usableEstimate == null ? 'In elaborazione' : '${(fraction! * 100).round()}%'),
+                Expanded(child: Text(failed ? 'Scansione interrotta' : switch (progress.phase) {
+                  GmailScanPhase.reading => 'Lettura Gmail',
+                  GmailScanPhase.classifying => 'Analisi dei servizi',
+                  GmailScanPhase.saving => 'Salvataggio risultati',
+                }, style: Theme.of(context).textTheme.titleMedium)),
+                const SizedBox(width: 8),
+                if (progress.phase == GmailScanPhase.reading && fraction != null) Text('${(fraction * 100).round()}%'),
               ],
             ),
             const SizedBox(height: 12),
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: LinearProgressIndicator(
-                value: fraction,
+                value: failed ? (fraction ?? 0.0) : progress.phase != GmailScanPhase.reading ? null : fraction,
                 minHeight: 9,
                 backgroundColor: colors.surfaceContainerHighest,
                 color: colors.primary,

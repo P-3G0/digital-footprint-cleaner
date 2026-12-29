@@ -26,7 +26,7 @@ void main() {
       }
       await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
       await tester.pumpAndSettle();
-      expect(find.text('SMART ERASER · v0.3.0'), findsOneWidget);
+      expect(find.text('SMART ERASER · v0.3.1'), findsOneWidget);
       expect(find.text('Entra nell’app'), findsNothing);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();

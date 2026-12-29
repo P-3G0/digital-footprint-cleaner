@@ -83,11 +83,13 @@ class GmailSenderMetadataScan {
     required this.senderDomains,
     required this.linkDomains,
     required this.semanticSignals,
+    this.interrupted = false,
   });
 
   final String authorizedEmail;
   final int scannedMessageCount;
   final bool truncated;
+  final bool interrupted;
   final List<GmailSenderDomainAggregate> senderDomains;
   final List<GmailLinkDomainAggregate> linkDomains;
   final List<GmailSemanticSignalAggregate> semanticSignals;
@@ -194,6 +196,7 @@ class AndroidGmailAuthorizationProvider {
     final authorizedEmail = response['authorizedEmail'];
     final scanned = response['scannedMessageCount'];
     final truncated = response['truncated'];
+    final interrupted = response['interrupted'] ?? false;
     final rawDomains = response['senderDomains'];
     final rawLinkDomains = response['linkDomains'];
     final rawSemanticSignals = response['semanticSignals'];
@@ -203,6 +206,7 @@ class AndroidGmailAuthorizationProvider {
         scanned < 0 ||
         scanned > maxMessages ||
         truncated is! bool ||
+        interrupted is! bool ||
         rawDomains is! List ||
         rawLinkDomains is! List ||
         rawSemanticSignals is! List) {
@@ -324,6 +328,7 @@ class AndroidGmailAuthorizationProvider {
       authorizedEmail: authorizedEmail.trim(),
       scannedMessageCount: scanned,
       truncated: truncated,
+      interrupted: interrupted,
       senderDomains: List.unmodifiable(domains),
       linkDomains: List.unmodifiable(linkDomains),
       semanticSignals: List.unmodifiable(semanticSignals),

@@ -1,3 +1,4 @@
+import 'package:digital_footprint_cleaner/domain/gmail_scan_coordinator.dart';
 import 'dart:ui' show Size;
 import 'package:digital_footprint_cleaner/main.dart';
 import 'package:digital_footprint_cleaner/presentation/smart_eraser/erasure_page.dart';
@@ -270,6 +271,10 @@ void main() {
           onDisconnect: () async {
             disconnectCalls++;
           },
+          onScanGmail: (_, onProgress) async {
+            onProgress?.call(const GmailScanProgress(scannedMessageCount: 400, distinctDomainCount: 12));
+            throw StateError('Sensitive details must never be shown');
+          },
         ),
       ),
     ));
@@ -299,7 +304,18 @@ void main() {
     expect(find.text('Consenso Gmail verificato'), findsOneWidget);
     expect(find.textContaining('Il token non viene salvato'), findsOneWidget);
     expect(find.textContaining('Nessuna email è stata letta'), findsOneWidget);
-    expect(find.textContaining('nessuna email è stata letta'), findsOneWidget);
+    expect(find.textContaining('L’accesso è limitato alla lettura'), findsOneWidget);
+
+    final scanButton = find.byKey(const Key('gmail-sender-scan-button'));
+    await tester.ensureVisible(scanButton);
+    await tester.tap(scanButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Avvia scansione'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('scan_validation_or_storage'), findsOneWidget);
+    expect(find.textContaining('Email analizzate: 400'), findsOneWidget);
+    expect(find.text('Scansione Gmail in corso…'), findsNothing);
+    expect(find.textContaining('Sensitive details'), findsNothing);
 
     final disconnectButton =
         find.byKey(const Key('google-identity-disconnect-button'));
