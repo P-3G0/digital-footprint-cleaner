@@ -3,6 +3,31 @@ import 'package:drift/drift.dart';
 import '../domain/account_finding.dart';
 import 'app_database.dart' hide AccountFinding;
 
+/// Safe diagnostic categories. Never expose raw database exceptions, SQL,
+/// paths or message-derived evidence in the UI or production logs.
+class LocalDatabaseFailure implements Exception {
+  const LocalDatabaseFailure(this.code);
+  final String code;
+
+  factory LocalDatabaseFailure.from(Object error, String operation) {
+    if (error is LocalDatabaseFailure) return error;
+    final detail = error.toString().toLowerCase();
+    final kind = detail.contains('no such table') ? 'missing_table'
+        : detail.contains('no such column') || detail.contains('has no column') ? 'missing_column'
+        : detail.contains('duplicate column') || detail.contains('already exists') ? 'migration_conflict'
+        : detail.contains('failed to load dynamic library') || detail.contains('dlopen') || detail.contains('native asset') ? 'native_library'
+        : detail.contains('database is locked') || detail.contains('database is busy') ? 'locked'
+        : detail.contains('unable to open database') || detail.contains('permission denied') ? 'open'
+        : detail.contains('database disk image is malformed') || detail.contains('not a database') ? 'corrupt'
+        : detail.contains('constraint') ? 'constraint'
+        : error is ArgumentError || error is TypeError ? 'invalid_data'
+        : error is UnsupportedError ? 'unsupported'
+        : error is StateError ? 'state'
+        : 'unknown';
+    return LocalDatabaseFailure('db_${operation}_$kind');
+  }
+}
+
 /// Asynchronous local contract for storing and reviewing discovered accounts.
 abstract interface class AccountFindingRepository {
   Future<List<AccountFinding>> getAll();
@@ -152,7 +177,9 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
   @override
   Future<List<AccountFinding>> getAll() async {
     // Keep the findings and evidence reads on the same database snapshot.
-    return _database.transaction(() async {
+    try {
+    await _database.ensureReady();
+    return await _database.transaction(() async {
     final rows = await (_database.select(_database.accountFindings)
           ..orderBy([(row) => OrderingTerm.asc(row.id)]))
         .get();
@@ -201,11 +228,20 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
     );
   
     });
+    } catch (error) {
+      throw LocalDatabaseFailure.from(error, 'read');
+    }
   }
 
   /// Commit each cumulative scan checkpoint atomically, minimizing SQLite round trips.
   Future<int> saveScanFindings(List<AccountFinding> findings) async {
-    return _database.transaction(() async {
+    try {
+    await _database.ensureReady();
+    return await _database.transaction(() async {
+      if (findings.isEmpty) {
+        // Preflight: start a real write statement without modifying any row.
+        await _database.customStatement('UPDATE account_findings SET confidence = confidence WHERE 0');
+      }
       final rows = await _database.select(_database.accountFindings).get();
       final byDomain = {for (final row in rows) row.primaryDomain.toLowerCase(): row};
       final incoming = {for (final finding in findings) finding.primaryDomain.toLowerCase(): finding};
@@ -262,6 +298,9 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
       }
       return missing.length;
     });
+    } catch (error) {
+      throw LocalDatabaseFailure.from(error, 'write');
+    }
   }
 
   /// Adds a finding and its evidence atomically.

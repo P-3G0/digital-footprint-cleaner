@@ -79,7 +79,44 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
+
+  // Open and migrate once outside any repository transaction. Concurrent
+  // Dashboard/Accounts requests share the same initialization future.
+  Future<void>? _opening;
+  Future<void> ensureReady() async {
+    final attempt = _opening ??= _openAndCheck();
+    try {
+      await attempt;
+    } catch (_) {
+      if (identical(_opening, attempt)) _opening = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _openAndCheck() async {
+    await customSelect('SELECT 1').getSingle();
+  }
+
+  // Additive and idempotent: repair legacy or partially migrated schemas
+  // without deleting findings, review decisions, or erasure history.
+  Future<void> _ensureSchema(Migrator m) async {
+    final tables = (await customSelect("SELECT name FROM sqlite_master WHERE type = 'table'").get())
+        .map((row) => row.read<String>('name')).toSet();
+    if (!tables.contains('account_findings')) await m.createTable(accountFindings);
+    if (!tables.contains('account_evidence_entries')) {
+      await m.createTable(accountEvidenceEntries);
+    } else {
+      final columns = (await customSelect('PRAGMA table_info(account_evidence_entries)').get())
+          .map((row) => row.read<String>('name')).toSet();
+      if (!columns.contains('semantic_category')) {
+        await m.addColumn(accountEvidenceEntries, accountEvidenceEntries.semanticCategory);
+      }
+    }
+    if (!tables.contains('erasure_jobs')) await m.createTable(erasureJobs);
+    if (!tables.contains('erasure_events')) await m.createTable(erasureEvents);
+    await _createConfidenceTriggers();
+  }
 
   Future<void> _createConfidenceTriggers() async {
     await customStatement('''
@@ -105,25 +142,8 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) async {
-          await m.createAll();
-          await _createConfidenceTriggers();
-        },
-        onUpgrade: (m, from, to) async {
-          if (from < 2) {
-            await _createConfidenceTriggers();
-          }
-          if (from < 3) {
-            await m.addColumn(
-              accountEvidenceEntries,
-              accountEvidenceEntries.semanticCategory,
-            );
-          }
-          if (from < 4) {
-            await m.createTable(erasureJobs);
-            await m.createTable(erasureEvents);
-          }
-        },
+        onCreate: _ensureSchema,
+        onUpgrade: (m, from, to) => _ensureSchema(m),
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
         },

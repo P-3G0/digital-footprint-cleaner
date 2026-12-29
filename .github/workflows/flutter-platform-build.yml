@@ -149,17 +149,6 @@ jobs:
           print(provenance)
           PY_VERIFY
 
-      - name: Upload Android release APK
-        if: steps.android_signing.outputs.stable_signing == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: DFC-Smart-Eraser-android-signed-${{ github.sha }}
-          path: |
-            apps/digital_footprint_cleaner/build/app/outputs/flutter-apk/app-release.apk
-            apps/digital_footprint_cleaner/build/apk-provenance.txt
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Enable KVM for Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -179,7 +168,18 @@ jobs:
           disable-linux-hw-accel: false
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: cd apps/digital_footprint_cleaner && flutter test integration_test/app_persistence_test.dart -d emulator-5554 --reporter expanded
+          script: cd apps/digital_footprint_cleaner && flutter test integration_test/app_persistence_test.dart -d emulator-5554 --reporter expanded && bash tool/smoke_test_signed_apk.sh
+
+      - name: Upload Android release APK
+        if: steps.android_signing.outputs.stable_signing == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DFC-Smart-Eraser-android-signed-${{ github.sha }}
+          path: |
+            apps/digital_footprint_cleaner/build/app/outputs/flutter-apk/app-release.apk
+            apps/digital_footprint_cleaner/build/apk-provenance.txt
+          if-no-files-found: error
+          retention-days: 7
 
   build-windows:
     name: Build Flutter Windows

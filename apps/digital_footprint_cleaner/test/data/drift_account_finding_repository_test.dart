@@ -37,8 +37,50 @@ void main() {
     expect(stored.every((finding) => finding.evidence.length == 1), isTrue);
   });
 
-  test('uses schema version 4', () {
-    expect(database.schemaVersion, 4);
+  for (final version in [2, 4]) {
+    test('repairs legacy schema $version without discarding existing accounts', () async {
+      final legacy = AppDatabase(NativeDatabase.memory(setup: (raw) {
+        raw.execute('''
+          CREATE TABLE account_findings (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            service_name TEXT NOT NULL, primary_domain TEXT NOT NULL,
+            category TEXT NOT NULL, confidence REAL NOT NULL, status TEXT NOT NULL
+          );
+          CREATE TABLE account_evidence_entries (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            finding_id INTEGER NOT NULL REFERENCES account_findings(id) ON DELETE CASCADE,
+            type TEXT NOT NULL, description TEXT NOT NULL,
+            observed_at INTEGER, observed_value TEXT
+          );
+          INSERT INTO account_findings VALUES (1, 'Legacy', 'legacy.test', 'Test', 0.8, 'dismissed');
+          INSERT INTO account_evidence_entries VALUES (1, 1, 'senderDomain', 'Legacy evidence', NULL, 'legacy.test');
+        ''');
+        raw.execute('PRAGMA user_version = $version');
+      }));
+      try {
+        final repo = DriftAccountFindingRepository(legacy);
+        final results = await Future.wait([repo.getAll(), repo.getAll()]);
+        expect(results.first.single.primaryDomain, 'legacy.test');
+        expect(results.last.single.status, FindingStatus.dismissed);
+        expect(results.first.single.evidence.single.description, 'Legacy evidence');
+        expect(await repo.saveScanFindings(const []), 0);
+        final versionRow = await legacy.customSelect('PRAGMA user_version').getSingle();
+        expect(versionRow.read<int>('user_version'), 5);
+        final tables = await legacy.customSelect("SELECT name FROM sqlite_master WHERE type = 'table'").get();
+        expect(tables.map((row) => row.read<String>('name')), containsAll(['erasure_jobs', 'erasure_events']));
+      } finally {
+        await legacy.close();
+      }
+    });
+  }
+
+  test('diagnostics never echo database paths or user data', () {
+    final error = LocalDatabaseFailure.from(Exception('no such column: confidential@example.test'), 'read');
+    expect(error.code, 'db_read_missing_column');
+  });
+
+  test('uses schema version 5', () {
+    expect(database.schemaVersion, 5);
   });
 
   test('getAll returns an immutable empty list when no findings exist', () async {

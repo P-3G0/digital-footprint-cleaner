@@ -182,7 +182,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800, letterSpacing: 0.8)),
                 const SizedBox(height: 12),
-                const Text('SMART ERASER · v0.3.2', style: TextStyle(color: _DfcPalette.cyan)),
+                const Text('SMART ERASER · v0.3.3', style: TextStyle(color: _DfcPalette.cyan)),
               ],
             ),
           ),
@@ -247,6 +247,12 @@ class _HomeShellState extends State<HomeShell> {
             : (email, onProgress) async {
                 GmailScanResult? result;
                 try {
+                  // Avoid reading hundreds of emails when local storage is unavailable.
+                  final repository = widget.repository;
+                  await repository.getAll();
+                  if (repository is DriftAccountFindingRepository) {
+                    await repository.saveScanFindings(const []);
+                  }
                   result = await gmailScanCoordinator!.scan(
                     verifiedEmail: email,
                     onProgress: (progress) {
@@ -416,13 +422,25 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
-    _findingsFuture = widget.repository.getAll();
+    _findingsFuture = _loadDashboard();
   }
 
   @override
   void didUpdateWidget(covariant DashboardPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _findingsFuture = widget.repository.getAll();
+    _findingsFuture = _loadDashboard();
+  }
+
+  Future<List<AccountFinding>> _loadDashboard() async {
+    try {
+      final result = await widget.repository.getAll();
+      debugPrint('DFC_LOCAL_DB_READY');
+      return result;
+    } catch (error) {
+      final code = error is LocalDatabaseFailure ? error.code : 'db_read_unknown';
+      debugPrint('DFC_LOCAL_DB_ERROR $code');
+      rethrow;
+    }
   }
 
   @override
@@ -445,15 +463,20 @@ class _DashboardPageState extends State<DashboardPage> {
               padding: const EdgeInsets.all(16),
               child: Row(children: [
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(loading ? '…' : '$active', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: _DfcPalette.cyan)),
+                  Text(snapshot.hasError ? '—' : loading ? '…' : '$active', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: _DfcPalette.cyan)),
                   const Text('Servizi individuati'),
                 ])),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(loading ? '…' : '$review', style: Theme.of(context).textTheme.headlineMedium),
+                  Text(snapshot.hasError ? '—' : loading ? '…' : '$review', style: Theme.of(context).textTheme.headlineMedium),
                   const Text('Da verificare'),
                 ])),
               ]),
             )),
+            if (snapshot.hasError) ...[
+              const SizedBox(height: 12),
+              Text('Impossibile caricare il riepilogo locale. Codice: ${snapshot.error is LocalDatabaseFailure ? (snapshot.error as LocalDatabaseFailure).code : 'db_read_unknown'}'),
+              OutlinedButton(onPressed: () => setState(() => _findingsFuture = _loadDashboard()), child: const Text('Riprova')),
+            ],
             const SizedBox(height: 18),
             _HomeAction(
               key: const Key('dashboard-open-scan'),
@@ -488,8 +511,7 @@ class _DashboardPageState extends State<DashboardPage> {
             const SizedBox(height: 12),
             const Text('Le operazioni esterne richiedono la tua autorizzazione. I risultati restano sul dispositivo.', style: TextStyle(color: _DfcPalette.paleLavender)),
             const SizedBox(height: 12),
-            const Text('v0.3.2', style: TextStyle(color: _DfcPalette.cyan)),
-            if (snapshot.hasError) const Text('Impossibile caricare il riepilogo locale.'),
+            const Text('v0.3.3', style: TextStyle(color: _DfcPalette.cyan)),
           ],
         );
       },
@@ -566,11 +588,11 @@ class _AccountsPageState extends State<AccountsPage> {
         _isLoading = false;
         _loadError = null;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _loadError = 'Impossibile caricare i dati locali.';
+        _loadError = 'Impossibile caricare i dati locali. Codice: ${error is LocalDatabaseFailure ? error.code : 'db_read_unknown'}';
       });
     }
   }
@@ -1147,7 +1169,7 @@ class _ScanPageState extends State<ScanPage> {
       });
     } catch (error) {
       if (!mounted) return;
-      final code = error is StateError ? 'scan_validation_or_storage' : 'scan_internal_error';
+      final code = error is LocalDatabaseFailure ? error.code : error is StateError ? 'scan_validation_or_storage' : 'scan_internal_error';
       setState(() { _message = 'Scansione non completata (codice: $code). Controlla I miei servizi per eventuali risultati già salvati.'; _isError = true; });
     } finally {
       if (mounted) setState(() => _isBusy = false);
