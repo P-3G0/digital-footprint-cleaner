@@ -54,5 +54,6 @@ adb shell restorecon "$db"
 # Remove only stale journal files in the disposable fixture, never a real user's database.
 adb shell rm -f "$db-wal" "$db-shm" "$db-journal"
 check_startup 'DFC_LOCAL_DB_LEGACY_RECOVERED'
-adb logcat -d -s flutter:I | grep -q 'DFC_LOCAL_DB_STATUS_COUNTS pending=1 legacy=1'
+status_logs="$(adb logcat -d -s flutter:I)"
+grep -q 'DFC_LOCAL_DB_STATUS_COUNTS pending=1 legacy=1' <<< "$status_logs"
 echo 'Signed release APK historical enum regression passed.'

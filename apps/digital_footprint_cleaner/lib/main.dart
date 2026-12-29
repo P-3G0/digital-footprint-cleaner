@@ -19,6 +19,7 @@ import 'domain/account_classifier.dart';
 import 'domain/initial_service_catalog.dart';
 import 'domain/gmail_scan_coordinator.dart';
 import 'data/android_gmail_sender_metadata_scanner.dart';
+import 'data/gmail_scan_position_store.dart';
 
 class _DfcPalette {
   static const nightBlue = Color(0xFF071329);
@@ -214,6 +215,7 @@ class _HomeShellState extends State<HomeShell> {
           scanner: AndroidGmailSenderMetadataScanner(gmailAuthorization!),
           classifier: const AccountClassifier(catalog: initialServiceCatalog),
           repository: widget.repository,
+          positionStore: SecureGmailScanPositionStore(),
         );
 
   void _openSmartEraser({bool queue = false}) {
@@ -243,6 +245,7 @@ class _HomeShellState extends State<HomeShell> {
         onRevokeGmail: gmailAuthorization == null
             ? null
             : (email) => gmailAuthorization!.revokeAccess(email: email),
+        onResetScanPosition: gmailScanCoordinator == null ? null : gmailScanCoordinator!.resetPosition,
         onScanGmail: gmailScanCoordinator == null
             ? null
             : (email, onProgress) async {
@@ -716,7 +719,7 @@ class _AccountsPageState extends State<AccountsPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          result.interrupted ? 'Scansione parziale' : 'Scansione completata',
+                          result.interrupted ? 'Scansione parziale' : result.truncated ? 'Lotto completato' : 'Scansione completata',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
@@ -724,8 +727,8 @@ class _AccountsPageState extends State<AccountsPage> {
                   ),
                   const SizedBox(height: 8),
                   Text('Email analizzate: ${result.scannedMessageCount}'),
-                  Text('Account probabili: ${result.probableAccountCount}'),
-                  Text('Altri indizi: ${result.weakEvidenceCount}'),
+                  Text('Account probabili nel lotto: ${result.probableAccountCount}'),
+                  Text('Altri indizi nel lotto: ${result.weakEvidenceCount}'),
                   Text('Nuovi elementi aggiunti: ${result.newFindingsCount}'),
                   if (result.interrupted) ...[
                     const SizedBox(height: 8),
@@ -733,8 +736,7 @@ class _AccountsPageState extends State<AccountsPage> {
                   ] else if (result.truncated) ...[
                     const SizedBox(height: 8),
                     const Text(
-                      'Limite raggiunto: sono stati analizzati al massimo 500 messaggi. '
-                      'I risultati mostrati si riferiscono a questo campione, non necessariamente a tutta la casella.',
+                      'Altre email da analizzare. Torna in Scansione e premi Continua: ripartiremo dall’ultima pagina salvata.',
                       style: TextStyle(color: _DfcPalette.cyan),
                     ),
                   ] else ...[
@@ -954,6 +956,7 @@ class ScanPage extends StatefulWidget {
     this.onAuthorizeGmail,
     this.onRevokeGmail,
     this.onScanGmail,
+    this.onResetScanPosition,
     super.key,
   });
 
@@ -963,6 +966,7 @@ class ScanPage extends StatefulWidget {
   final Future<GmailAuthorizationGrant?> Function(String email)? onAuthorizeGmail;
   final Future<void> Function(String email)? onRevokeGmail;
   final Future<GmailScanResult?> Function(String email, GmailScanProgressCallback? onProgress)? onScanGmail;
+  final Future<void> Function(String email)? onResetScanPosition;
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -1131,6 +1135,41 @@ class _ScanPageState extends State<ScanPage> {
     }
   }
 
+  Future<void> _resetScanPosition() async {
+    final reset = widget.onResetScanPosition;
+    final identity = _identity;
+    if (reset == null || identity == null || _isBusy) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ricominciare dal più recente?'),
+        content: const Text('La posizione della scansione sarà azzerata. I servizi e le decisioni già salvati restano disponibili.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Ricomincia')),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    setState(() => _isBusy = true);
+    try {
+      await reset(identity.email);
+      if (mounted) setState(() {
+        _scanResult = null;
+        _scanProgress = null;
+        _message = 'Posizione azzerata. Avvia la scansione quando vuoi.';
+        _isError = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        _message = 'Impossibile azzerare la posizione.';
+        _isError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
   Future<void> _scanGmail() async {
     final scan = widget.onScanGmail;
     final identity = _identity;
@@ -1140,9 +1179,9 @@ class _ScanPageState extends State<ScanPage> {
       builder: (context) => AlertDialog(
         title: const Text('Avviare la scansione Gmail?'),
         content: const Text(
-          'La scansione esaminerà al massimo 500 messaggi degli ultimi 365 giorni, in tutta la casella Gmail: posta in arrivo, archivio ed etichette, inclusi Spam e Cestino. '
+          'La scansione controlla la casella Gmail in lotti fino a 500 messaggi, senza limite temporale, esclusi Spam e Cestino. Puoi proseguire dal punto salvato, anche dopo aver chiuso l’app. '
           'Per ogni messaggio verranno letti mittente, data e parti testuali/HTML necessarie a estrarre i domini dei link. Questa elaborazione avviene sul dispositivo: corpi, oggetti, indirizzi completi e URL non vengono salvati né inviati al backend. '
-          'Saranno salvati localmente soltanto i domini aggregati e le relative evidenze. '
+          'Saranno salvati localmente i domini aggregati, le evidenze e il riferimento alla pagina di ripresa (non il token di accesso Gmail). '
           'Google potrebbe chiedere nuovamente il consenso.',
         ),
         actions: [
@@ -1170,8 +1209,8 @@ class _ScanPageState extends State<ScanPage> {
       setState(() {
         _scanResult = result;
         _message = result == null
-            ? 'Scansione annullata. Nessun risultato è stato salvato.'
-            : '${result.interrupted ? 'Scansione parziale' : 'Scansione completata'}: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi elementi individuati.';
+            ? 'Scansione annullata. I risultati precedenti restano disponibili.'
+            : '${result.interrupted ? 'Scansione parziale' : result.truncated ? 'Lotto completato, puoi continuare' : 'Scansione completata'}: ${result.scannedMessageCount} messaggi analizzati, ${result.newFindingsCount} nuovi elementi individuati.';
         _isError = false;
       });
     } on PlatformException catch (error) {
@@ -1200,7 +1239,9 @@ class _ScanPageState extends State<ScanPage> {
           ? error.code
           : 'scan_error';
       setState(() {
-        _message = 'Scansione non completata (codice: $code). Controlla I miei servizi per eventuali risultati già salvati.';
+        _message = code.startsWith('gmail_scan_list_http_400')
+            ? 'La posizione di ripresa potrebbe essere scaduta. Usa Ricomincia dal più recente: i servizi già salvati non verranno cancellati.'
+            : 'Scansione non completata (codice: $code). Controlla I miei servizi per eventuali risultati già salvati.';
         _isError = true;
       });
     } catch (error) {
@@ -1448,11 +1489,13 @@ class _ScanPageState extends State<ScanPage> {
                       key: const Key('gmail-sender-scan-button'),
                       onPressed: _isBusy || widget.onScanGmail == null ? null : _scanGmail,
                       icon: const Icon(Icons.manage_search),
-                      label: Text(_isBusy ? 'Attendi…' : 'Avvia scansione Gmail'),
+                      label: Text(_isBusy ? 'Attendi…' : _scanResult?.truncated == true ? 'Continua scansione Gmail' : 'Avvia o riprendi scansione Gmail'),
                     ),
-                    if (_scanResult != null) ...[
+                    if (widget.onResetScanPosition != null)
+                       TextButton(onPressed: _isBusy ? null : _resetScanPosition, child: const Text('Ricomincia dal più recente')),
+                     if (_scanResult != null) ...[
                       const SizedBox(height: 12),
-                      Text('Email analizzate: ${_scanResult!.scannedMessageCount}${_scanResult!.interrupted ? ' (risultati parziali)' : _scanResult!.truncated ? ' (limite raggiunto)' : ''}'),
+                      Text('Email analizzate: ${_scanResult!.scannedMessageCount}${_scanResult!.interrupted ? ' (risultati parziali)' : _scanResult!.truncated ? ' (puoi continuare)' : ''}'),
                       Text('Account probabili: ${_scanResult!.probableAccountCount} · Altri indizi: ${_scanResult!.weakEvidenceCount}'),
                       for (final finding in _scanResult!.matchedFindings)
                         ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.language), title: Text(finding.serviceName), subtitle: Text(finding.primaryDomain), trailing: Text('${(finding.confidence * 100).round()}%')),

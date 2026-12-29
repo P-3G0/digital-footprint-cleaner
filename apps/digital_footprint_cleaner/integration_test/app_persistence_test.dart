@@ -8,11 +8,34 @@ import 'package:flutter/material.dart' show SizedBox;
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
 import 'package:digital_footprint_cleaner/data/app_database.dart' hide AccountFinding;
 import 'package:digital_footprint_cleaner/domain/account_finding.dart';
+import 'package:digital_footprint_cleaner/domain/gmail_scan_coordinator.dart';
+import 'package:digital_footprint_cleaner/data/gmail_scan_position_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('encrypted Gmail position survives store recreation and remains mailbox-specific', (tester) async {
+    final first = SecureGmailScanPositionStore();
+    const email = 'ci-resume@example.invalid';
+    const another = 'ci-other@example.invalid';
+    await first.clear(email);
+    await first.clear(another);
+    try {
+      await first.write(email, const GmailScanPosition(beforeEpochSeconds: 1000,
+        processed: 500, nextPageToken: 'synthetic-page-token'));
+      final reopened = SecureGmailScanPositionStore();
+      final position = await reopened.read(email);
+      expect(position?.processed, 500);
+      expect(position?.beforeEpochSeconds, 1000);
+      expect(position?.nextPageToken, 'synthetic-page-token');
+      expect(await reopened.read(another), isNull);
+    } finally {
+      await first.clear(email);
+      await first.clear(another);
+    }
+  });
 
   testWidgets('Android platform SQLite reads and updates an existing FFI database', (tester) async {
     final temp = await getTemporaryDirectory();

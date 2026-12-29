@@ -86,8 +86,12 @@ class GmailSenderMetadataScan {
     required this.linkDomains,
     required this.semanticSignals,
     this.interrupted = false,
+    this.nextPageToken,
+    this.pageBoundary = false,
   });
 
+  final String? nextPageToken;
+  final bool pageBoundary;
   final String authorizedEmail;
   final int scannedMessageCount;
   final bool truncated;
@@ -134,6 +138,8 @@ class AndroidGmailAuthorizationProvider {
     required String expectedEmail,
     int maxMessages = 500,
     int lookbackDays = 365,
+    int? beforeEpochSeconds,
+    String? resumePageToken,
     void Function(GmailSenderMetadataProgress progress)? onProgress,
   }) async {
     final email = expectedEmail.trim();
@@ -194,6 +200,8 @@ class AndroidGmailAuthorizationProvider {
           'expectedEmail': email,
           'maxMessages': maxMessages,
           'lookbackDays': lookbackDays,
+          if (beforeEpochSeconds != null) 'beforeEpochSeconds': beforeEpochSeconds,
+          if (resumePageToken != null) 'resumePageToken': resumePageToken,
         },
       );
     } finally {
@@ -214,6 +222,8 @@ class AndroidGmailAuthorizationProvider {
     final scanned = response['scannedMessageCount'];
     final truncated = response['truncated'];
     final interrupted = response['interrupted'] ?? false;
+    final nextPageToken = response['nextPageToken'];
+    final pageBoundary = response['pageBoundary'] ?? false;
     final rawDomains = response['senderDomains'];
     final rawLinkDomains = response['linkDomains'];
     final rawSemanticSignals = response['semanticSignals'];
@@ -224,6 +234,8 @@ class AndroidGmailAuthorizationProvider {
         scanned > maxMessages ||
         truncated is! bool ||
         interrupted is! bool ||
+        pageBoundary is! bool ||
+        (nextPageToken != null && (nextPageToken is! String || nextPageToken.trim().isEmpty || nextPageToken.length > 4096)) ||
         rawDomains is! List ||
         rawLinkDomains is! List ||
         rawSemanticSignals is! List) {
@@ -346,6 +358,8 @@ class AndroidGmailAuthorizationProvider {
       scannedMessageCount: scanned,
       truncated: truncated,
       interrupted: interrupted,
+      pageBoundary: pageBoundary,
+      nextPageToken: nextPageToken as String?,
       senderDomains: List.unmodifiable(domains),
       linkDomains: List.unmodifiable(linkDomains),
       semanticSignals: List.unmodifiable(semanticSignals),

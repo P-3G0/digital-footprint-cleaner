@@ -10,8 +10,8 @@ Baseline: signed Android 0.3.5+8, commit cd48e9e98fbe9462bb636c934d99e15107a1dce
 - Require explicit confirmation for weak findings before batch deletion; a batch still requires ownership and impact consent. No external operation or account deletion is performed by tests.
 - Regression tests cover legacy records, status of 173 new records on Android, signed release canonical plus incompatible status fixture, weak evidence and protected domain.
 
-## Next increment (not yet implemented)
+## Increment 2 — implementation in validation
 
-- Explicit continuation beyond 500, using stable Gmail page cursor and query snapshot; commit cursor only after findings saved. Bind cursor to verified mailbox; never store access token or message content. Handle cursor expiration with explicit restart without losing previous results; skip spam/trash by default.
-- Durable progress and total scanned across sessions, pause/resume at page boundaries, historical evidence reclassification without destroying decisions, safe selective deletion instructions/official routes.
+- Explicit continuation beyond 500 per lot, using Gmail page cursor and fixed query cutoff; commit cursor only after findings saved. Store cursor encrypted under a hash of the verified mailbox; never store access token or message content. Expired cursor can be reset explicitly without losing previous results; spam/trash excluded. User taps Continue for each lot. Gmail pagination is best effort if older mailbox contents change.
+- Resumable cumulative count across sessions and reset at explicit user action. Still to implement: automatic successive lots with pause/cancel and quota-aware scheduling, quality improvements for older evidence, and safe official service-specific deletion adapters.
 - Do not distribute new APK until Flutter unit/widget, Android integration and signed APK regressions are green.

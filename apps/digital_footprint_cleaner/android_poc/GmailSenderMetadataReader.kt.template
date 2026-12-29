@@ -39,6 +39,8 @@ internal class GmailSenderMetadataReader(
         val semanticSignals: List<SemanticAggregate>,
         val truncated: Boolean,
         val interrupted: Boolean = false,
+        val nextPageToken: String? = null,
+        val pageBoundary: Boolean = false,
     )
 
     fun scan(
@@ -46,6 +48,8 @@ internal class GmailSenderMetadataReader(
         maxMessages: Int,
         lookbackDays: Int,
         nowEpochMillis: Long = System.currentTimeMillis(),
+        beforeEpochSeconds: Long? = null,
+        resumePageToken: String? = null,
         onProgress: (Int, Int?, Int) -> Unit = { _, _, _ -> },
         onCheckpoint: (ScanBatch, Int?) -> Unit = { _, _ -> },
     ): ScanBatch {
@@ -54,13 +58,14 @@ internal class GmailSenderMetadataReader(
         require(lookbackDays in 1..365) { "The lookback must be between 1 and 365 days." }
 
         val afterSeconds = (nowEpochMillis - lookbackDays * DAY_MILLIS) / 1000L
-        val query = "after:$afterSeconds"
+        val query = if (beforeEpochSeconds == null) "after:$afterSeconds" else "before:$beforeEpochSeconds"
         val aggregates = linkedMapOf<String, MutableAggregate>()
         val linkAggregates = linkedMapOf<String, MutableAggregate>()
         val semanticAggregates = linkedMapOf<Pair<String, String>, MutableAggregate>()
         var scanned = 0
-        var pageToken: String? = null
-        var hasMore = false
+        var pageToken: String? = resumePageToken
+        var hasMore = pageToken != null
+        var atPageBoundary = true
         var estimatedTotal: Int? = null
         var interrupted = false
 
@@ -77,6 +82,8 @@ internal class GmailSenderMetadataReader(
             },
             truncated = hasMore,
             interrupted = interrupted,
+            nextPageToken = if (atPageBoundary) pageToken else null,
+            pageBoundary = atPageBoundary,
         )
 
         try {
@@ -85,7 +92,7 @@ internal class GmailSenderMetadataReader(
             val params = linkedMapOf(
                 "maxResults" to pageSize.toString(),
                 "q" to query,
-                "includeSpamTrash" to "true",
+                "includeSpamTrash" to if (beforeEpochSeconds == null) "true" else "false",
             )
             if (!pageToken.isNullOrBlank()) params["pageToken"] = pageToken
             val page = getJson(
@@ -100,7 +107,17 @@ internal class GmailSenderMetadataReader(
             }
             val messages = page.optJSONArray("messages")
             if (messages == null || messages.length() == 0) {
+                val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+                if (next != null && next != pageToken) {
+                    pageToken = next
+                    hasMore = true
+                    atPageBoundary = true
+                    continue
+                }
+                if (next != null) throw GmailMetadataRequestException("list", null)
                 hasMore = false
+                pageToken = null
+                atPageBoundary = true
                 break
             }
 
@@ -110,6 +127,7 @@ internal class GmailSenderMetadataReader(
 
             // Gmail counts every inner request against quota and can throttle
             // bursts inside a batch. Keep batches very small and pace them below.
+            atPageBoundary = false
             val chunks = messageIds.chunked(BATCH_SIZE)
             for ((chunkIndex, chunk) in chunks.withIndex()) {
             for (metadata in getMetadataBatch(chunk, accessToken)) {
@@ -162,8 +180,11 @@ internal class GmailSenderMetadataReader(
             }
             }
 
-            pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+            val nextPage = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+            if (nextPage != null && nextPage == pageToken) throw GmailMetadataRequestException("list", null)
+            pageToken = nextPage
             hasMore = pageToken != null
+            atPageBoundary = true
             onCheckpoint(snapshot(), estimatedTotal)
             if (pageToken == null) break
         }
@@ -174,6 +195,7 @@ internal class GmailSenderMetadataReader(
             if (scanned == 0 || (status != null && !isRetryable(status, error.safeReason))) throw error
             interrupted = true
             hasMore = true
+            atPageBoundary = false
         }
 
         return snapshot()

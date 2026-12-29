@@ -80,8 +80,12 @@ class GmailSenderScanBatch {
     this.semanticSignals = const [],
     this.truncated = false,
     this.interrupted = false,
+    this.nextPageToken,
+    this.pageBoundary = false,
   });
 
+  final String? nextPageToken;
+  final bool pageBoundary;
   final int scannedMessageCount;
   final List<GmailSenderDomainAggregate> senderDomains;
   final List<GmailLinkDomainAggregate> linkDomains;
@@ -99,6 +103,33 @@ abstract interface class GmailSenderMetadataScanner {
     required int lookbackDays,
     GmailScanProgressCallback? onProgress,
   });
+}
+
+/// Optional platform capability: continue a fixed mailbox snapshot in bounded lots.
+abstract interface class ResumableGmailScanner implements GmailSenderMetadataScanner {
+  @override
+  Future<GmailSenderScanBatch?> scanSenderDomains({
+    required String expectedEmail,
+    required int maxMessages,
+    required int lookbackDays,
+    GmailScanProgressCallback? onProgress,
+    int? beforeEpochSeconds,
+    String? resumePageToken,
+  });
+}
+
+class GmailScanPosition {
+  const GmailScanPosition({required this.beforeEpochSeconds, required this.processed,
+    this.nextPageToken});
+  final int beforeEpochSeconds;
+  final int processed;
+  final String? nextPageToken;
+}
+
+abstract interface class GmailScanPositionStore {
+  Future<GmailScanPosition?> read(String verifiedEmail);
+  Future<void> write(String verifiedEmail, GmailScanPosition position);
+  Future<void> clear(String verifiedEmail);
 }
 
 class GmailScanResult {
@@ -144,9 +175,11 @@ class GmailScanCoordinator {
     required GmailSenderMetadataScanner scanner,
     required AccountClassifier classifier,
     required AccountFindingRepository repository,
+    GmailScanPositionStore? positionStore,
   })  : _scanner = scanner,
         _classifier = classifier,
-        _repository = repository;
+        _repository = repository,
+        _positionStore = positionStore;
 
   static const int maxMessagesPerScan = 500;
   static const int lookbackDays = 365;
@@ -174,6 +207,11 @@ class GmailScanCoordinator {
   final GmailSenderMetadataScanner _scanner;
   final AccountClassifier _classifier;
   final AccountFindingRepository _repository;
+  final GmailScanPositionStore? _positionStore;
+
+  Future<void> resetPosition(String verifiedEmail) async {
+    await _positionStore?.clear(verifiedEmail.trim());
+  }
 
   Future<GmailScanResult?> scan({
     required String verifiedEmail,
@@ -188,20 +226,55 @@ class GmailScanCoordinator {
       );
     }
 
+    final scanner = _scanner;
+    final positionStore = _positionStore;
+    final position = scanner is ResumableGmailScanner && positionStore != null
+        ? (await positionStore.read(email) ??
+            GmailScanPosition(beforeEpochSeconds: DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000 + 1,
+                processed: 0))
+        : null;
+    final baseCount = position?.processed ?? 0;
+    void report(GmailScanProgress progress) {
+      onProgress?.call(GmailScanProgress(
+        scannedMessageCount: baseCount + progress.scannedMessageCount,
+        estimatedMessageCount: progress.estimatedMessageCount == null ? null :
+            baseCount + progress.estimatedMessageCount!,
+        distinctDomainCount: progress.distinctDomainCount,
+        phase: progress.phase,
+        checkpoint: progress.checkpoint,
+        savedFindingCount: progress.savedFindingCount,
+        checkpointSaved: progress.checkpointSaved,
+      ));
+    }
+
+    Future<void> savePosition(GmailSenderScanBatch result, {bool finalResult = false}) async {
+      if (position == null || positionStore == null || result.interrupted || !result.pageBoundary) return;
+      if (result.truncated) {
+        final next = result.nextPageToken;
+        if (next == null || next.isEmpty || next == position.nextPageToken) {
+          throw StateError('The Gmail scanner returned an invalid continuation.');
+        }
+        // Persist only after the corresponding findings commit. If writing the
+        // cursor fails, repeating a page is safe; skipping an unsaved page is not.
+        await positionStore.write(email, GmailScanPosition(
+          beforeEpochSeconds: position.beforeEpochSeconds,
+          processed: baseCount + result.scannedMessageCount,
+          nextPageToken: next,
+        ));
+      } else if (finalResult) {
+        await positionStore.clear(email);
+      }
+    }
+
     var pending = Future<void>.value();
     var savedNew = 0;
     int? savedCount;
     GmailScanProgress? latest;
     int lastCheckpoint = 0;
     GmailSenderScanBatch? batch;
-    try {
-      batch = await _scanner.scanSenderDomains(
-        expectedEmail: email,
-        maxMessages: maxMessagesPerScan,
-        lookbackDays: lookbackDays,
-        onProgress: (progress) {
+    void handleProgress(GmailScanProgress progress) {
           latest = progress;
-          onProgress?.call(GmailScanProgress(
+          report(GmailScanProgress(
             scannedMessageCount: progress.scannedMessageCount,
             distinctDomainCount: progress.distinctDomainCount,
             estimatedMessageCount: progress.estimatedMessageCount,
@@ -214,14 +287,15 @@ class GmailScanCoordinator {
             GmailScanResult result;
             try {
               result = await _processBatch(checkpoint);
+              savedNew += result.newFindingsCount;
+              await savePosition(checkpoint);
             } catch (_) {
               // The final cumulative result retries any failed checkpoint.
               return;
             }
-            savedNew += result.newFindingsCount;
             savedCount = result.matchedFindings.length;
             final current = latest!;
-            onProgress?.call(GmailScanProgress(
+            report(GmailScanProgress(
               scannedMessageCount: current.scannedMessageCount,
               distinctDomainCount: current.distinctDomainCount,
               estimatedMessageCount: current.estimatedMessageCount,
@@ -229,17 +303,29 @@ class GmailScanCoordinator {
               checkpointSaved: true,
             ));
           });
-        },
-      );
+        }
+    try {
+      batch = position != null && scanner is ResumableGmailScanner
+          ? await scanner.scanSenderDomains(expectedEmail: email,
+              maxMessages: maxMessagesPerScan, lookbackDays: lookbackDays,
+              beforeEpochSeconds: position.beforeEpochSeconds,
+              resumePageToken: position.nextPageToken, onProgress: handleProgress)
+          : await scanner.scanSenderDomains(expectedEmail: email,
+              maxMessages: maxMessagesPerScan, lookbackDays: lookbackDays,
+              onProgress: handleProgress);
     } catch (_) {
       await pending;
       rethrow;
     }
     await pending;
     if (batch == null) return null;
-    final result = await _processBatch(batch, onProgress: onProgress);
+    if (position != null && !batch.interrupted && !batch.pageBoundary) {
+      throw StateError('The Gmail scanner returned an incomplete page boundary.');
+    }
+    final result = await _processBatch(batch, onProgress: report);
+    await savePosition(batch, finalResult: true);
     return GmailScanResult(
-      scannedMessageCount: result.scannedMessageCount,
+      scannedMessageCount: baseCount + result.scannedMessageCount,
       matchedFindings: result.matchedFindings,
       newFindingsCount: savedNew + result.newFindingsCount,
       truncated: result.truncated,
@@ -280,7 +366,7 @@ class GmailScanCoordinator {
           type: EvidenceType.senderDomain,
           description:
               'Dominio mittente osservato in ${aggregate.messageCount} messaggi '
-              'nell’ultimo anno; non costituisce prova di registrazione',
+              'nel campione analizzato; non costituisce prova di registrazione',
           observedAt: aggregate.latestMessageAt,
           observedValue: domain,
         ),

@@ -430,8 +430,12 @@ class MainActivity : FlutterActivity() {
         val expectedEmail = call.argument<String>("expectedEmail")?.trim()
         val maxMessages = call.argument<Int>("maxMessages") ?: 500
         val lookbackDays = call.argument<Int>("lookbackDays") ?: 365
+        val before = call.argument<Number>("beforeEpochSeconds")?.toLong()
+        val resumeToken = call.argument<String>("resumePageToken")
         if (expectedEmail.isNullOrBlank() || !expectedEmail.contains("@") ||
-            maxMessages !in 1..500 || lookbackDays !in 1..365
+            maxMessages !in 1..500 || lookbackDays !in 1..365 ||
+            (before != null && (before <= 0L || before > System.currentTimeMillis() / 1000L + 60L)) ||
+            (resumeToken != null && (before == null || resumeToken.isBlank() || resumeToken.length > 4096))
         ) {
             result.error(
                 "invalid_arguments",
@@ -455,6 +459,8 @@ class MainActivity : FlutterActivity() {
         pendingGmailScan = true
         pendingGmailScanMaxMessages = maxMessages
         pendingGmailScanLookbackDays = lookbackDays
+        pendingGmailScanBefore = before
+        pendingGmailScanPageToken = resumeToken
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(GMAIL_READONLY_SCOPE)))
             .build()
@@ -547,6 +553,8 @@ class MainActivity : FlutterActivity() {
     private var pendingGmailScan = false
     private var pendingGmailScanMaxMessages = 500
     private var pendingGmailScanLookbackDays = 365
+    private var pendingGmailScanBefore: Long? = null
+    private var pendingGmailScanPageToken: String? = null
 
     private fun completeGmailAuthorization(
         authorizationResult: AuthorizationResult,
@@ -587,6 +595,8 @@ class MainActivity : FlutterActivity() {
                         val scanResult = pendingGmailAuthorizationResult
                         val maxMessages = pendingGmailScanMaxMessages
                         val lookbackDays = pendingGmailScanLookbackDays
+                        val before = pendingGmailScanBefore
+                        val resumeToken = pendingGmailScanPageToken
                         gmailProfileExecutor.execute {
                             try {
                                 fun payload(value: GmailSenderMetadataReader.ScanBatch): Map<String, Any?> = mapOf(
@@ -594,6 +604,8 @@ class MainActivity : FlutterActivity() {
                                             "scannedMessageCount" to value.scannedMessageCount,
                                             "truncated" to value.truncated,
                                             "interrupted" to value.interrupted,
+                                            "nextPageToken" to value.nextPageToken,
+                                            "pageBoundary" to value.pageBoundary,
                                             "senderDomains" to value.senderDomains.map { item ->
                                                 mapOf(
                                                     "domain" to item.domain,
@@ -621,6 +633,8 @@ class MainActivity : FlutterActivity() {
                                     accessToken = accessToken,
                                     maxMessages = maxMessages,
                                     lookbackDays = lookbackDays,
+                                    beforeEpochSeconds = before,
+                                    resumePageToken = resumeToken,
                                     onProgress = { scanned, estimatedTotal, distinctDomains ->
                                         runOnUiThread {
                                             gmailScanProgressSink?.success(
