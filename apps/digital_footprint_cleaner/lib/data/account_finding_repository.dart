@@ -203,6 +203,67 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
     });
   }
 
+  /// Commit each cumulative scan checkpoint atomically, minimizing SQLite round trips.
+  Future<int> saveScanFindings(List<AccountFinding> findings) async {
+    return _database.transaction(() async {
+      final rows = await _database.select(_database.accountFindings).get();
+      final byDomain = {for (final row in rows) row.primaryDomain.toLowerCase(): row};
+      final incoming = {for (final finding in findings) finding.primaryDomain.toLowerCase(): finding};
+      final missing = incoming.entries.where((entry) => !byDomain.containsKey(entry.key)).toList();
+      if (missing.isNotEmpty) {
+        await _database.batch((batch) {
+          batch.insertAll(_database.accountFindings, missing.map((entry) {
+            final finding = entry.value;
+            return AccountFindingsCompanion.insert(
+              serviceName: finding.serviceName,
+              primaryDomain: finding.primaryDomain,
+              category: finding.category,
+              confidence: finding.confidence,
+              status: finding.status,
+            );
+          }).toList());
+        });
+        final updated = await _database.select(_database.accountFindings).get();
+        byDomain.addAll({for (final row in updated) row.primaryDomain.toLowerCase(): row});
+      }
+
+      final evidenceRows = await _database.select(_database.accountEvidenceEntries).get();
+      final known = <int, Set<String>>{};
+      for (final row in evidenceRows) {
+        known.putIfAbsent(row.findingId, () => <String>{}).add(
+          '${row.type.name}|${(row.observedValue ?? '').toLowerCase()}|${row.semanticCategory?.name ?? ''}');
+      }
+      final additions = <AccountEvidenceEntriesCompanion>[];
+      for (final entry in incoming.entries) {
+        final stored = byDomain[entry.key]!;
+        final finding = entry.value;
+        final keys = known.putIfAbsent(stored.id, () => <String>{});
+        for (final item in finding.evidence) {
+          if (!keys.add('${item.type.name}|${(item.observedValue ?? '').toLowerCase()}|${item.semanticCategory?.name ?? ''}')) continue;
+          additions.add(AccountEvidenceEntriesCompanion.insert(
+            findingId: stored.id,
+            type: item.type,
+            description: item.description,
+            observedAt: Value(item.observedAt),
+            observedValue: Value(item.observedValue),
+            semanticCategory: Value(item.semanticCategory),
+          ));
+        }
+        if (finding.confidence > stored.confidence) {
+          await (_database.update(_database.accountFindings)
+                ..where((row) => row.id.equals(stored.id)))
+              .write(AccountFindingsCompanion(confidence: Value(finding.confidence)));
+        }
+      }
+      if (additions.isNotEmpty) {
+        await _database.batch((batch) {
+          batch.insertAll(_database.accountEvidenceEntries, additions);
+        });
+      }
+      return missing.length;
+    });
+  }
+
   /// Adds a finding and its evidence atomically.
   @override
   Future<void> add(AccountFinding finding) async {

@@ -589,6 +589,34 @@ class MainActivity : FlutterActivity() {
                         val lookbackDays = pendingGmailScanLookbackDays
                         gmailProfileExecutor.execute {
                             try {
+                                fun payload(value: GmailSenderMetadataReader.ScanBatch): Map<String, Any?> = mapOf(
+                                            "authorizedEmail" to authorizedEmail,
+                                            "scannedMessageCount" to value.scannedMessageCount,
+                                            "truncated" to value.truncated,
+                                            "interrupted" to value.interrupted,
+                                            "senderDomains" to value.senderDomains.map { item ->
+                                                mapOf(
+                                                    "domain" to item.domain,
+                                                    "messageCount" to item.messageCount,
+                                                    "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
+                                                )
+                                            },
+                                            "linkDomains" to value.linkDomains.map { item ->
+                                                mapOf(
+                                                    "domain" to item.domain,
+                                                    "messageCount" to item.messageCount,
+                                                    "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
+                                                )
+                                            },
+                                            "semanticSignals" to value.semanticSignals.map { item ->
+                                                mapOf(
+                                                    "domain" to item.domain,
+                                                    "category" to item.category,
+                                                    "messageCount" to item.messageCount,
+                                                    "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
+                                                )
+                                            },
+                                        )
                                 val batch = GmailSenderMetadataReader().scan(
                                     accessToken = accessToken,
                                     maxMessages = maxMessages,
@@ -604,42 +632,25 @@ class MainActivity : FlutterActivity() {
                                             )
                                         }
                                     },
+                                    onCheckpoint = { checkpoint, estimate ->
+                                        val result = payload(checkpoint)
+                                        val domains = (checkpoint.senderDomains.map { it.domain } + checkpoint.linkDomains.map { it.domain }).toSet().size
+                                        runOnUiThread {
+                                            gmailScanProgressSink?.success(mapOf(
+                                                "scannedMessageCount" to checkpoint.scannedMessageCount,
+                                                "estimatedMessageCount" to estimate,
+                                                "distinctDomainCount" to domains,
+                                                "checkpoint" to result,
+                                            ))
+                                        }
+                                    },
                                 )
                                 runOnUiThread {
                                     pendingGmailAuthorizationResult = null
                                     pendingGmailExpectedEmail = null
                                     pendingGmailScan = false
                                     gmailAuthorizationInProgress = false
-                                    scanResult?.success(
-                                        mapOf(
-                                            "authorizedEmail" to authorizedEmail,
-                                            "scannedMessageCount" to batch.scannedMessageCount,
-                                            "truncated" to batch.truncated,
-                                            "interrupted" to batch.interrupted,
-                                            "senderDomains" to batch.senderDomains.map { item ->
-                                                mapOf(
-                                                    "domain" to item.domain,
-                                                    "messageCount" to item.messageCount,
-                                                    "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
-                                                )
-                                            },
-                                            "linkDomains" to batch.linkDomains.map { item ->
-                                                mapOf(
-                                                    "domain" to item.domain,
-                                                    "messageCount" to item.messageCount,
-                                                    "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
-                                                )
-                                            },
-                                            "semanticSignals" to batch.semanticSignals.map { item ->
-                                                mapOf(
-                                                    "domain" to item.domain,
-                                                    "category" to item.category,
-                                                    "messageCount" to item.messageCount,
-                                                    "latestMessageAtEpochMillis" to item.latestMessageAtEpochMillis,
-                                                )
-                                            },
-                                        ),
-                                    )
+                                    scanResult?.success(payload(batch))
                                 }
                             } catch (error: Exception) {
                                 val failureCode = when (error) {

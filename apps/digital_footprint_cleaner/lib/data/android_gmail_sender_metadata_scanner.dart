@@ -27,10 +27,14 @@ class AndroidGmailSenderMetadataScanner implements scan.GmailSenderMetadataScann
                   scannedMessageCount: progress.scannedMessageCount,
                   estimatedMessageCount: progress.estimatedMessageCount,
                   distinctDomainCount: progress.distinctDomainCount,
+                  checkpoint: progress.checkpoint == null ? null : _convert(progress.checkpoint!),
                 ),
               ),
     );
-    if (result == null) return null;
+    return result == null ? null : _convert(result);
+  }
+
+  scan.GmailSenderScanBatch _convert(GmailSenderMetadataScan result) {
     return scan.GmailSenderScanBatch(
       scannedMessageCount: result.scannedMessageCount,
       truncated: result.truncated,

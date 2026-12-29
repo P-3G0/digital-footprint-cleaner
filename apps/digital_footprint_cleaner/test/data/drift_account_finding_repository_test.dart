@@ -19,6 +19,24 @@ void main() {
     await database.close();
   });
 
+  test('bulk scan saves 500 findings and preserves review decisions on retry', () async {
+    final findings = List.generate(500, (i) => AccountFinding(
+      serviceName: 'Service $i', primaryDomain: 'service$i.test',
+      category: 'Test', confidence: 0.8,
+      evidence: [AccountEvidence(type: EvidenceType.senderDomain, description: 'Test',
+        observedValue: 'service$i.test')],
+    ));
+    expect(await repository.saveScanFindings(findings.take(100).toList()), 100);
+    final first = (await repository.getAll()).first;
+    await repository.updateStatus(first, FindingStatus.dismissed);
+    expect(await repository.saveScanFindings(findings), 400);
+    expect(await repository.saveScanFindings(findings), 0);
+    final stored = await repository.getAll();
+    expect(stored, hasLength(500));
+    expect(stored.first.status, FindingStatus.dismissed);
+    expect(stored.every((finding) => finding.evidence.length == 1), isTrue);
+  });
+
   test('uses schema version 4', () {
     expect(database.schemaVersion, 4);
   });

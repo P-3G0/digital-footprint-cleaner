@@ -182,7 +182,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800, letterSpacing: 0.8)),
                 const SizedBox(height: 12),
-                const Text('SMART ERASER · v0.3.1', style: TextStyle(color: _DfcPalette.cyan)),
+                const Text('SMART ERASER · v0.3.2', style: TextStyle(color: _DfcPalette.cyan)),
               ],
             ),
           ),
@@ -227,18 +227,7 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _pages = [
-      DashboardPage(
-        key: UniqueKey(),
-        repository: widget.repository,
-        onOpenAccounts: () => setState(() => _selectedIndex = 1),
-        onOpenScan: () => setState(() => _selectedIndex = 2),
-        onOpenSmartEraser: widget.repository is DriftAccountFindingRepository
-            ? () => _openSmartEraser()
-            : null,
-        onOpenQueue: widget.repository is DriftAccountFindingRepository
-            ? () => _openSmartEraser(queue: true)
-            : null,
-      ),
+      _dashboard(),
       AccountsPage(repository: widget.repository),
       ScanPage(
         onVerify: googleIdentityLinker == null
@@ -256,25 +245,58 @@ class _HomeShellState extends State<HomeShell> {
         onScanGmail: gmailScanCoordinator == null
             ? null
             : (email, onProgress) async {
-                final result = await gmailScanCoordinator!.scan(
-                  verifiedEmail: email,
-                  onProgress: onProgress,
-                );
-                if (result != null && mounted) {
-                  setState(() {
-                    _pages[1] = AccountsPage(
-                      key: UniqueKey(),
-                      repository: widget.repository,
-                      scanResult: result,
-                    );
-                    _selectedIndex = 1;
-                  });
+                GmailScanResult? result;
+                try {
+                  result = await gmailScanCoordinator!.scan(
+                    verifiedEmail: email,
+                    onProgress: (progress) {
+                      onProgress?.call(progress);
+                      if (progress.checkpointSaved && mounted) {
+                        setState(_refreshFindings);
+                      }
+                    },
+                  );
+                  return result;
+                } finally {
+                  if (mounted) {
+                    setState(() {
+                      if (result != null) _lastScanResult = result;
+                      _refreshFindings();
+                      if (result != null && _selectedIndex == 2) _selectedIndex = 1;
+                    });
+                  }
                 }
-                return result;
               },
       ),
       const PrivacyPage(),
     ];
+  }
+
+  GmailScanResult? _lastScanResult;
+
+  DashboardPage _dashboard() => DashboardPage(
+        key: const ValueKey('dashboard-page'),
+        repository: widget.repository,
+        onOpenAccounts: () => _selectTab(1),
+        onOpenScan: () => _selectTab(2),
+        onOpenSmartEraser: widget.repository is DriftAccountFindingRepository
+            ? () => _openSmartEraser()
+            : null,
+        onOpenQueue: widget.repository is DriftAccountFindingRepository
+            ? () => _openSmartEraser(queue: true)
+            : null,
+      );
+
+  void _refreshFindings() {
+    _pages[0] = _dashboard();
+    _pages[1] = AccountsPage(repository: widget.repository, scanResult: _lastScanResult);
+  }
+
+  void _selectTab(int index) {
+    setState(() {
+      if (index == 0 || index == 1) _refreshFindings();
+      _selectedIndex = index;
+    });
   }
 
   static const _titles = <String>[
@@ -313,8 +335,7 @@ class _HomeShellState extends State<HomeShell> {
               if (wide)
                 NavigationRail(
                   selectedIndex: _selectedIndex,
-                  onDestinationSelected: (index) =>
-                      setState(() => _selectedIndex = index),
+                  onDestinationSelected: _selectTab,
                   labelType: NavigationRailLabelType.all,
                   destinations: const [
                     NavigationRailDestination(
@@ -336,15 +357,14 @@ class _HomeShellState extends State<HomeShell> {
                   ],
                 ),
               if (wide) const VerticalDivider(width: 1),
-              Expanded(child: _pages[_selectedIndex]),
+              Expanded(child: IndexedStack(index: _selectedIndex, children: _pages)),
             ],
           ),
           bottomNavigationBar: wide
               ? null
               : NavigationBar(
                   selectedIndex: _selectedIndex,
-                  onDestinationSelected: (index) =>
-                      setState(() => _selectedIndex = index),
+                  onDestinationSelected: _selectTab,
                   destinations: const [
                     NavigationDestination(
                       icon: Icon(Icons.dashboard_outlined),
@@ -396,6 +416,12 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
+    _findingsFuture = widget.repository.getAll();
+  }
+
+  @override
+  void didUpdateWidget(covariant DashboardPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
     _findingsFuture = widget.repository.getAll();
   }
 
@@ -462,7 +488,7 @@ class _DashboardPageState extends State<DashboardPage> {
             const SizedBox(height: 12),
             const Text('Le operazioni esterne richiedono la tua autorizzazione. I risultati restano sul dispositivo.', style: TextStyle(color: _DfcPalette.paleLavender)),
             const SizedBox(height: 12),
-            const Text('v0.3.0', style: TextStyle(color: _DfcPalette.cyan)),
+            const Text('v0.3.2', style: TextStyle(color: _DfcPalette.cyan)),
             if (snapshot.hasError) const Text('Impossibile caricare il riepilogo locale.'),
           ],
         );
@@ -522,6 +548,12 @@ class _AccountsPageState extends State<AccountsPage> {
   @override
   void initState() {
     super.initState();
+    _loadFindings();
+  }
+
+  @override
+  void didUpdateWidget(covariant AccountsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
     _loadFindings();
   }
 
@@ -1478,6 +1510,8 @@ class _GmailScanProgressCard extends StatelessWidget {
                     color: colors.tertiary,
                   ),
             ),
+            if (progress.savedFindingCount != null)
+              Text('Elementi salvati: ${progress.savedFindingCount}'),
           ],
         ),
       ),

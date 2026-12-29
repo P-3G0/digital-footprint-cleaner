@@ -47,6 +47,7 @@ internal class GmailSenderMetadataReader(
         lookbackDays: Int,
         nowEpochMillis: Long = System.currentTimeMillis(),
         onProgress: (Int, Int?, Int) -> Unit = { _, _, _ -> },
+        onCheckpoint: (ScanBatch, Int?) -> Unit = { _, _ -> },
     ): ScanBatch {
         require(accessToken.isNotBlank()) { "A temporary Gmail access token is required." }
         require(maxMessages in 1..500) { "The message limit must be between 1 and 500." }
@@ -62,6 +63,21 @@ internal class GmailSenderMetadataReader(
         var hasMore = false
         var estimatedTotal: Int? = null
         var interrupted = false
+
+        fun snapshot(): ScanBatch = ScanBatch(
+            scannedMessageCount = scanned,
+            senderDomains = aggregates.map { (domain, value) ->
+                DomainAggregate(domain, value.count, value.latest)
+            },
+            linkDomains = linkAggregates.map { (domain, value) ->
+                DomainAggregate(domain, value.count, value.latest)
+            },
+            semanticSignals = semanticAggregates.map { (key, value) ->
+                SemanticAggregate(key.first, key.second, value.count, value.latest)
+            },
+            truncated = hasMore,
+            interrupted = interrupted,
+        )
 
         try {
         while (scanned < maxMessages) {
@@ -148,6 +164,7 @@ internal class GmailSenderMetadataReader(
 
             pageToken = page.optString("nextPageToken").takeIf { it.isNotBlank() }
             hasMore = pageToken != null
+            onCheckpoint(snapshot(), estimatedTotal)
             if (pageToken == null) break
         }
         } catch (error: GmailMetadataRequestException) {
@@ -159,20 +176,7 @@ internal class GmailSenderMetadataReader(
             hasMore = true
         }
 
-        return ScanBatch(
-            scannedMessageCount = scanned,
-            senderDomains = aggregates.map { (domain, value) ->
-                DomainAggregate(domain, value.count, value.latest)
-            },
-            linkDomains = linkAggregates.map { (domain, value) ->
-                DomainAggregate(domain, value.count, value.latest)
-            },
-            semanticSignals = semanticAggregates.map { (key, value) ->
-                SemanticAggregate(key.first, key.second, value.count, value.latest)
-            },
-            truncated = hasMore,
-            interrupted = interrupted,
-        )
+        return snapshot()
     }
 
     private fun getMetadataBatch(ids: List<String>, accessToken: String): List<JSONObject> {

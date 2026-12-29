@@ -6,7 +6,10 @@ import 'package:digital_footprint_cleaner/domain/gmail_scan_coordinator.dart';
 import 'package:digital_footprint_cleaner/domain/service_definition.dart';
 
 class FakeGmailSenderMetadataScanner implements GmailSenderMetadataScanner {
-  FakeGmailSenderMetadataScanner(this.batch);
+  FakeGmailSenderMetadataScanner(this.batch, {this.checkpoints = const [], this.failAfterCheckpoints = false});
+
+  final List<GmailSenderScanBatch> checkpoints;
+  final bool failAfterCheckpoints;
 
   GmailSenderScanBatch? batch;
   String? receivedEmail;
@@ -23,6 +26,11 @@ class FakeGmailSenderMetadataScanner implements GmailSenderMetadataScanner {
     receivedEmail = expectedEmail;
     receivedMaxMessages = maxMessages;
     receivedLookbackDays = lookbackDays;
+    for (final checkpoint in checkpoints) {
+      onProgress?.call(GmailScanProgress(scannedMessageCount: checkpoint.scannedMessageCount,
+        distinctDomainCount: checkpoint.senderDomains.length, checkpoint: checkpoint));
+    }
+    if (failAfterCheckpoints) throw StateError('Simulated native failure');
     return batch;
   }
 }
@@ -35,6 +43,41 @@ void main() {
     domains: ['example.test'],
   );
   const classifier = AccountClassifier(catalog: [service]);
+
+  test('persists cumulative checkpoints before a failure at 500 messages', () async {
+    final repository = InMemoryAccountFindingRepository([]);
+    final checkpoints = List.generate(5, (i) => GmailSenderScanBatch(
+      scannedMessageCount: (i + 1) * 100,
+      senderDomains: List.generate(i + 1, (j) => GmailSenderDomainAggregate(
+        domain: 'service$j.test', messageCount: 1,
+      )),
+    ));
+    final coordinator = GmailScanCoordinator(
+      scanner: FakeGmailSenderMetadataScanner(null, checkpoints: checkpoints, failAfterCheckpoints: true),
+      classifier: classifier, repository: repository,
+    );
+    final committed = <int>[];
+    await expectLater(coordinator.scan(verifiedEmail: 'owner@example.test',
+      onProgress: (progress) {
+        if (progress.checkpointSaved) committed.add(progress.savedFindingCount!);
+      }), throwsStateError);
+    expect(committed, [1, 2, 3, 4, 5]);
+    expect(await repository.getAll(), hasLength(5));
+  });
+
+  test('final cumulative scan does not double-count checkpoint findings', () async {
+    const first = GmailSenderScanBatch(scannedMessageCount: 100,
+      senderDomains: [GmailSenderDomainAggregate(domain: 'example.test', messageCount: 100)]);
+    const last = GmailSenderScanBatch(scannedMessageCount: 500,
+      senderDomains: [GmailSenderDomainAggregate(domain: 'example.test', messageCount: 499),
+        GmailSenderDomainAggregate(domain: 'other.test', messageCount: 1)]);
+    final repository = InMemoryAccountFindingRepository([]);
+    final coordinator = GmailScanCoordinator(scanner: FakeGmailSenderMetadataScanner(last, checkpoints: [first, last]),
+      classifier: classifier, repository: repository);
+    final result = (await coordinator.scan(verifiedEmail: 'owner@example.test'))!;
+    expect(result.newFindingsCount, 2);
+    expect(await repository.getAll(), hasLength(2));
+  });
 
   test('requests bounded metadata and preserves both catalog and unknown domains', () async {
     final scanner = FakeGmailSenderMetadataScanner(

@@ -24,11 +24,13 @@ class GmailSenderMetadataProgress {
     required this.scannedMessageCount,
     required this.distinctDomainCount,
     this.estimatedMessageCount,
+    this.checkpoint,
   });
 
   final int scannedMessageCount;
   final int? estimatedMessageCount;
   final int distinctDomainCount;
+  final GmailSenderMetadataScan? checkpoint;
 }
 
 /// One sender-domain aggregate returned by the native metadata-only scan.
@@ -161,11 +163,22 @@ class AndroidGmailAuthorizationProvider {
               (estimated != null && estimated is! int)) {
             return;
           }
+          GmailSenderMetadataScan? checkpoint;
+          final rawCheckpoint = event['checkpoint'];
+          if (rawCheckpoint is Map) {
+            try {
+              checkpoint = _parseScanResponse(rawCheckpoint, email, maxMessages);
+              if (checkpoint.scannedMessageCount != scanned) checkpoint = null;
+            } on PlatformException {
+              // Ignore malformed intermediate events; validate the final result independently.
+            }
+          }
           onProgress(
             GmailSenderMetadataProgress(
               scannedMessageCount: scanned,
               estimatedMessageCount: estimated is int ? estimated : null,
               distinctDomainCount: domains,
+              checkpoint: checkpoint,
             ),
           );
         },
@@ -193,6 +206,10 @@ class AndroidGmailAuthorizationProvider {
       );
     }
     if (response['cancelled'] == true) return null;
+    return _parseScanResponse(response, email, maxMessages);
+  }
+
+  GmailSenderMetadataScan _parseScanResponse(Map response, String email, int maxMessages) {
     final authorizedEmail = response['authorizedEmail'];
     final scanned = response['scannedMessageCount'];
     final truncated = response['truncated'];

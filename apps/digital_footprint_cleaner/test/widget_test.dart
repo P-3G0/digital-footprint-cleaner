@@ -43,6 +43,19 @@ void main() {
     expect(find.byKey(const Key('google-identity-verify-button')), findsOneWidget);
   });
 
+  testWidgets('keeps scan page state when switching tabs', (tester) async {
+    await _enterApp(tester, createDemoAccountFindingRepository());
+    await tester.tap(find.text('Scansione'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('google-mailbox-email-field'));
+    final original = tester.element(field);
+    await tester.tap(find.text('Panoramica').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scansione'));
+    await tester.pumpAndSettle();
+    expect(tester.element(field), same(original));
+  });
+
   testWidgets('allows reviewing and changing account finding decisions',
       (WidgetTester tester) async {
     await _enterApp(tester, createDemoAccountFindingRepository());

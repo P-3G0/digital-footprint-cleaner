@@ -11,12 +11,18 @@ class GmailScanProgress {
     required this.distinctDomainCount,
     this.estimatedMessageCount,
     this.phase = GmailScanPhase.reading,
+    this.checkpoint,
+    this.savedFindingCount,
+    this.checkpointSaved = false,
   });
 
   final int scannedMessageCount;
   final int? estimatedMessageCount;
   final int distinctDomainCount;
   final GmailScanPhase phase;
+  final GmailSenderScanBatch? checkpoint;
+  final int? savedFindingCount;
+  final bool checkpointSaved;
 }
 
 typedef GmailScanProgressCallback = void Function(GmailScanProgress progress);
@@ -177,15 +183,68 @@ class GmailScanCoordinator {
       );
     }
 
-    final batch = await _scanner.scanSenderDomains(
-      expectedEmail: email,
-      maxMessages: maxMessagesPerScan,
-      lookbackDays: lookbackDays,
-      onProgress: onProgress,
-    );
-
+    var pending = Future<void>.value();
+    var savedNew = 0;
+    int? savedCount;
+    GmailScanProgress? latest;
+    int lastCheckpoint = 0;
+    GmailSenderScanBatch? batch;
+    try {
+      batch = await _scanner.scanSenderDomains(
+        expectedEmail: email,
+        maxMessages: maxMessagesPerScan,
+        lookbackDays: lookbackDays,
+        onProgress: (progress) {
+          latest = progress;
+          onProgress?.call(GmailScanProgress(
+            scannedMessageCount: progress.scannedMessageCount,
+            distinctDomainCount: progress.distinctDomainCount,
+            estimatedMessageCount: progress.estimatedMessageCount,
+            savedFindingCount: savedCount,
+          ));
+          final checkpoint = progress.checkpoint;
+          if (checkpoint == null || checkpoint.scannedMessageCount <= lastCheckpoint) return;
+          lastCheckpoint = checkpoint.scannedMessageCount;
+          pending = pending.then((_) async {
+            GmailScanResult result;
+            try {
+              result = await _processBatch(checkpoint);
+            } catch (_) {
+              // The final cumulative result retries any failed checkpoint.
+              return;
+            }
+            savedNew += result.newFindingsCount;
+            savedCount = result.matchedFindings.length;
+            final current = latest!;
+            onProgress?.call(GmailScanProgress(
+              scannedMessageCount: current.scannedMessageCount,
+              distinctDomainCount: current.distinctDomainCount,
+              estimatedMessageCount: current.estimatedMessageCount,
+              savedFindingCount: savedCount,
+              checkpointSaved: true,
+            ));
+          });
+        },
+      );
+    } catch (_) {
+      await pending;
+      rethrow;
+    }
+    await pending;
     if (batch == null) return null;
+    final result = await _processBatch(batch, onProgress: onProgress);
+    return GmailScanResult(
+      scannedMessageCount: result.scannedMessageCount,
+      matchedFindings: result.matchedFindings,
+      newFindingsCount: savedNew + result.newFindingsCount,
+      truncated: result.truncated,
+      interrupted: result.interrupted,
+    );
+  }
 
+  Future<GmailScanResult> _processBatch(
+    GmailSenderScanBatch batch, {GmailScanProgressCallback? onProgress}
+  ) async {
     if (batch.scannedMessageCount < 0 ||
         batch.scannedMessageCount > maxMessagesPerScan) {
       throw StateError('The Gmail scanner returned an invalid message count.');
@@ -335,27 +394,33 @@ class GmailScanCoordinator {
 
     onProgress?.call(GmailScanProgress(scannedMessageCount: batch.scannedMessageCount,
       distinctDomainCount: domainCount, phase: GmailScanPhase.saving));
-    final existing = await _repository.getAll();
-    final existingByDomain = {
-      for (final finding in existing) finding.primaryDomain.toLowerCase(): finding,
-    };
     var inserted = 0;
-    for (final finding in findings) {
-      final key = finding.primaryDomain.toLowerCase();
-      final stored = existingByDomain[key];
-      if (stored == null) {
-        await _repository.add(finding);
-        inserted++;
-      } else {
-        // A later scan can reveal a different evidence type for the same
-        // service. Merge it locally instead of silently discarding it.
-        await _repository.mergeEvidence(
-          stored,
-          evidence: finding.evidence,
-          confidence: finding.confidence,
-        );
+    final repository = _repository;
+    if (repository is DriftAccountFindingRepository) {
+      inserted = await repository.saveScanFindings(findings);
+    } else {
+      final existing = await _repository.getAll();
+      final existingByDomain = {
+        for (final finding in existing) finding.primaryDomain.toLowerCase(): finding,
+      };
+      for (final finding in findings) {
+        final key = finding.primaryDomain.toLowerCase();
+        final stored = existingByDomain[key];
+        if (stored == null) {
+          await _repository.add(finding);
+          inserted++;
+        } else {
+          // A later scan can reveal a different evidence type for the same
+          // service. Merge it locally instead of silently discarding it.
+          await _repository.mergeEvidence(
+            stored,
+            evidence: finding.evidence,
+            confidence: finding.confidence,
+          );
+        }
       }
-    }
+  
+      }
 
     final refreshed = await _repository.getAll();
     final refreshedByDomain = {
