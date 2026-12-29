@@ -15,11 +15,14 @@ class LocalDatabaseFailure implements Exception {
     final kind = detail.contains('no such table') ? 'missing_table'
         : detail.contains('no such column') || detail.contains('has no column') ? 'missing_column'
         : detail.contains('duplicate column') || detail.contains('already exists') ? 'migration_conflict'
-        : detail.contains('failed to load dynamic library') || detail.contains('dlopen') || detail.contains('native asset') ? 'native_library'
+        : detail.contains('failed to load dynamic library') || detail.contains('dlopen') || detail.contains('native asset') || detail.contains('failed to lookup symbol') || detail.contains('couldn\'t resolve native function') ? 'native_library'
         : detail.contains('database is locked') || detail.contains('database is busy') ? 'locked'
         : detail.contains('unable to open database') || detail.contains('permission denied') ? 'open'
         : detail.contains('database disk image is malformed') || detail.contains('not a database') ? 'corrupt'
         : detail.contains('constraint') ? 'constraint'
+        : error is ArgumentError && error.name == 'confidence' ? 'invalid_confidence'
+        : error is ArgumentError && error.name == 'id' ? 'invalid_id'
+        : detail.contains('no enum value') || detail.contains('no element') ? 'invalid_enum'
         : error is ArgumentError || error is TypeError ? 'invalid_data'
         : error is UnsupportedError ? 'unsupported'
         : error is StateError ? 'state'
@@ -177,18 +180,21 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
   @override
   Future<List<AccountFinding>> getAll() async {
     // Keep the findings and evidence reads on the same database snapshot.
+    var stage = 'open';
     try {
     await _database.ensureReady();
-    return await _database.transaction(() async {
+    stage = 'findings';
+    return await _database.transaction<List<AccountFinding>>(() async {
     final rows = await (_database.select(_database.accountFindings)
           ..orderBy([(row) => OrderingTerm.asc(row.id)]))
         .get();
 
     if (rows.isEmpty) {
-      return const [];
+      return const <AccountFinding>[];
     }
 
     // Load all evidence in one query instead of issuing one query per finding.
+    stage = 'evidence';
     final evidenceRows = await (_database.select(_database.accountEvidenceEntries)
           ..orderBy([
             (row) => OrderingTerm.asc(row.findingId),
@@ -211,6 +217,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
           );
     }
 
+    stage = 'mapping';
     return List<AccountFinding>.unmodifiable(
       rows.map(
           (row) => AccountFinding(
@@ -229,7 +236,7 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
   
     });
     } catch (error) {
-      throw LocalDatabaseFailure.from(error, 'read');
+      throw LocalDatabaseFailure.from(error, 'read_$stage');
     }
   }
 

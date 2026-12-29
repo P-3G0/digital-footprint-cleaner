@@ -74,6 +74,17 @@ void main() {
     });
   }
 
+  test('invalid stored enum identifies the affected read stage without deleting data', () async {
+    await database.customSelect('SELECT 1').get();
+    await database.customStatement('PRAGMA ignore_check_constraints = ON');
+    await database.customStatement("INSERT INTO account_findings (service_name, primary_domain, category, confidence, status) VALUES ('Legacy', 'legacy.test', 'Test', 0.8, 'unknown_status')");
+    await expectLater(repository.getAll(), throwsA(isA<LocalDatabaseFailure>().having(
+      (error) => error.code, 'code', startsWith('db_read_findings_'),
+    )));
+    final rows = await database.customSelect('SELECT COUNT(*) AS count FROM account_findings').getSingle();
+    expect(rows.read<int>('count'), 1);
+  });
+
   test('diagnostics never echo database paths or user data', () {
     final error = LocalDatabaseFailure.from(Exception('no such column: confidential@example.test'), 'read');
     expect(error.code, 'db_read_missing_column');

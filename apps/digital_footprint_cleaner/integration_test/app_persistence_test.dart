@@ -1,3 +1,7 @@
+import 'dart:io';
+import 'package:drift/native.dart';
+import 'package:drift_sqflite/drift_sqflite.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:digital_footprint_cleaner/main.dart';
 import 'package:digital_footprint_cleaner/data/erasure_repository.dart';
 import 'package:flutter/material.dart' show SizedBox;
@@ -9,6 +13,39 @@ import 'package:integration_test/integration_test.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Android platform SQLite reads and updates an existing FFI database', (tester) async {
+    final temp = await getTemporaryDirectory();
+    final directory = await temp.createTemp('dfc-driver-test-');
+    final path = '${directory.path}/legacy.sqlite';
+    final prior = AppDatabase(NativeDatabase(File(path)));
+    try {
+      final oldRepo = DriftAccountFindingRepository(prior);
+      await oldRepo.add(AccountFinding(
+        serviceName: 'Existing service', primaryDomain: 'existing.example',
+        category: 'Test', confidence: 0.9,
+        status: FindingStatus.confirmed,
+        evidence: const [AccountEvidence(type: EvidenceType.senderDomain, description: 'Existing evidence')],
+      ));
+    } finally {
+      await prior.close();
+    }
+    final platform = AppDatabase(SqfliteQueryExecutor(path: path, singleInstance: false));
+    try {
+      final repo = DriftAccountFindingRepository(platform);
+      final existing = (await repo.getAll()).single;
+      expect(existing.status, FindingStatus.confirmed);
+      expect(existing.evidence.single.description, 'Existing evidence');
+      expect(await repo.saveScanFindings(List.generate(173, (i) => AccountFinding(
+        serviceName: 'Service $i', primaryDomain: 'service$i.example',
+        category: 'Test', confidence: 0.7, evidence: const [],
+      ))), 173);
+      expect(await repo.getAll(), hasLength(174));
+    } finally {
+      await platform.close();
+      await directory.delete(recursive: true);
+    }
+  });
 
   testWidgets('exposes the Smart Eraser entry and local queue on Android',
       (WidgetTester tester) async {
@@ -26,7 +63,7 @@ void main() {
       }
       await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
       await tester.pumpAndSettle();
-      expect(find.text('SMART ERASER · v0.3.3'), findsOneWidget);
+      expect(find.text('SMART ERASER · v0.3.4'), findsOneWidget);
       expect(find.text('Entra nell’app'), findsNothing);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();

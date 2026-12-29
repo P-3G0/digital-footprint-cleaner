@@ -182,7 +182,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800, letterSpacing: 0.8)),
                 const SizedBox(height: 12),
-                const Text('SMART ERASER · v0.3.3', style: TextStyle(color: _DfcPalette.cyan)),
+                const Text('SMART ERASER · v0.3.4', style: TextStyle(color: _DfcPalette.cyan)),
               ],
             ),
           ),
@@ -511,7 +511,7 @@ class _DashboardPageState extends State<DashboardPage> {
             const SizedBox(height: 12),
             const Text('Le operazioni esterne richiedono la tua autorizzazione. I risultati restano sul dispositivo.', style: TextStyle(color: _DfcPalette.paleLavender)),
             const SizedBox(height: 12),
-            const Text('v0.3.3', style: TextStyle(color: _DfcPalette.cyan)),
+            const Text('v0.3.4', style: TextStyle(color: _DfcPalette.cyan)),
           ],
         );
       },
@@ -740,7 +740,9 @@ class _AccountsPageState extends State<AccountsPage> {
           ],
         ),
         const SizedBox(height: 12),
-        if (_findings.isEmpty)
+        if (_loadError != null)
+          OutlinedButton(onPressed: _loadFindings, child: const Text('Riprova'))
+        else if (_findings.isEmpty)
           const Card(child: Padding(
             padding: EdgeInsets.all(20),
             child: Text('Nessun servizio trovato. Avvia la scansione dalla sezione Scansione.'),

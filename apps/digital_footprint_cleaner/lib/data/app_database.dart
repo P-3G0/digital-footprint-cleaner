@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
+import 'database_connection.dart'
+    if (dart.library.io) 'database_connection_native.dart';
 
 import '../domain/account_finding.dart';
 
@@ -73,7 +74,7 @@ class AppDatabase extends _$AppDatabase {
   /// Web deployments must provide the matching Drift WASM and worker assets
   /// before this constructor is used in the web application.
   AppDatabase.defaults()
-      : super(driftDatabase(name: 'digital_footprint_cleaner'));
+      : super(openDfcDatabase());
 
   /// Accepts a custom executor for tests and controlled integrations.
   AppDatabase(super.executor);
