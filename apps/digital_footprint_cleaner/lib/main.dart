@@ -182,7 +182,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800, letterSpacing: 0.8)),
                 const SizedBox(height: 12),
-                const Text('SMART ERASER · v0.3.4', style: TextStyle(color: _DfcPalette.cyan)),
+                const Text('SMART ERASER · v0.3.5', style: TextStyle(color: _DfcPalette.cyan)),
               ],
             ),
           ),
@@ -435,6 +435,9 @@ class _DashboardPageState extends State<DashboardPage> {
     try {
       final result = await widget.repository.getAll();
       debugPrint('DFC_LOCAL_DB_READY');
+      if (result.any((finding) => finding.status == FindingStatus.legacyReview)) {
+        debugPrint('DFC_LOCAL_DB_LEGACY_RECOVERED');
+      }
       return result;
     } catch (error) {
       final code = error is LocalDatabaseFailure ? error.code : 'db_read_unknown';
@@ -450,7 +453,7 @@ class _DashboardPageState extends State<DashboardPage> {
       builder: (context, snapshot) {
         final findings = snapshot.data ?? const <AccountFinding>[];
         final active = findings.where((f) => f.status != FindingStatus.dismissed).length;
-        final review = findings.where((f) => f.status == FindingStatus.needsReview).length;
+        final review = findings.where((f) => f.status == FindingStatus.needsReview || f.status == FindingStatus.legacyReview).length;
         final loading = snapshot.connectionState == ConnectionState.waiting;
         return ListView(
           padding: const EdgeInsets.all(20),
@@ -511,7 +514,7 @@ class _DashboardPageState extends State<DashboardPage> {
             const SizedBox(height: 12),
             const Text('Le operazioni esterne richiedono la tua autorizzazione. I risultati restano sul dispositivo.', style: TextStyle(color: _DfcPalette.paleLavender)),
             const SizedBox(height: 12),
-            const Text('v0.3.4', style: TextStyle(color: _DfcPalette.cyan)),
+            const Text('v0.3.5', style: TextStyle(color: _DfcPalette.cyan)),
           ],
         );
       },
@@ -612,7 +615,8 @@ class _AccountsPageState extends State<AccountsPage> {
     final visibleFindings = _findings.asMap().entries.where((entry) {
       final finding = entry.value;
       final matchesStatus =
-          _statusFilter == null || finding.status == _statusFilter;
+          _statusFilter == null || finding.status == _statusFilter ||
+          (_statusFilter == FindingStatus.needsReview && finding.status == FindingStatus.legacyReview);
       final query = _searchQuery.trim().toLowerCase();
       final matchesQuery = query.isEmpty ||
           finding.serviceName.toLowerCase().contains(query) ||
@@ -758,7 +762,7 @@ class _AccountsPageState extends State<AccountsPage> {
             onConfirm: () => _updateStatus(entry.value, FindingStatus.confirmed),
             onDismiss: () => _updateStatus(entry.value, FindingStatus.dismissed),
             onReset: () => _updateStatus(entry.value, FindingStatus.needsReview),
-            onErase: widget.repository is DriftAccountFindingRepository && entry.value.status != FindingStatus.dismissed
+            onErase: widget.repository is DriftAccountFindingRepository && entry.value.status != FindingStatus.dismissed && entry.value.status != FindingStatus.legacyReview
                 ? () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => ErasurePage(
                       repository: ErasureRepository(
@@ -831,11 +835,13 @@ class _AccountFindingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final statusLabel = switch (finding.status) {
       FindingStatus.needsReview => 'Da verificare',
+      FindingStatus.legacyReview => 'Da riconfermare',
       FindingStatus.confirmed => 'Confermato',
       FindingStatus.dismissed => 'Escluso',
     };
     final statusColor = switch (finding.status) {
       FindingStatus.needsReview => _DfcPalette.cyan,
+      FindingStatus.legacyReview => _DfcPalette.paleLavender,
       FindingStatus.confirmed => _DfcPalette.cyan,
       FindingStatus.dismissed => _DfcPalette.paleLavender,
     };
@@ -852,6 +858,12 @@ class _AccountFindingCard extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleLarge)),
               Chip(label: Text(statusLabel), side: BorderSide(color: statusColor)),
             ]),
+
+            if (finding.status == FindingStatus.legacyReview)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Stato precedente non riconosciuto. Conferma o escludi il servizio prima di avviare una cancellazione.'),
+              ),
             Text('${finding.category} · ${finding.primaryDomain}'),
             const SizedBox(height: 8),
             Text('Forza indicativa dell’indizio: ${(finding.confidence * 100).round()}%'),
@@ -860,7 +872,9 @@ class _AccountFindingCard extends StatelessWidget {
             for (final evidence in finding.evidence)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text('• ${evidence.description}'),
+                child: Text(evidence.type == EvidenceType.legacyUnknown || evidence.semanticCategory == MessageSemanticCategory.legacyUnknown
+                  ? '• Evidenza storica non classificata: ${evidence.description}'
+                  : '• ${evidence.description}'),
               ),
             const SizedBox(height: 12),
             Text(
@@ -884,13 +898,14 @@ class _AccountFindingCard extends StatelessWidget {
                   icon: const Icon(Icons.close),
                   label: const Text('Escludi'),
                 ),
-              if (finding.status != FindingStatus.needsReview)
+              if (finding.status != FindingStatus.needsReview && finding.status != FindingStatus.legacyReview)
                 TextButton(onPressed: onReset, child: const Text('Annulla decisione')),
               OutlinedButton.icon(
                 onPressed: () => _openPublicSearch(context),
                 icon: const Icon(Icons.travel_explore),
                 label: const Text('Ricerca web'),
               ),
+              if (finding.status != FindingStatus.legacyReview)
               TextButton.icon(
                 onPressed: onErase ?? () => _openDeletionSearch(context),
                 icon: const Icon(Icons.delete_outline),
@@ -1172,7 +1187,9 @@ class _ScanPageState extends State<ScanPage> {
     } catch (error) {
       if (!mounted) return;
       final code = error is LocalDatabaseFailure ? error.code : error is StateError ? 'scan_validation_or_storage' : 'scan_internal_error';
-      setState(() { _message = 'Scansione non completata (codice: $code). Controlla I miei servizi per eventuali risultati già salvati.'; _isError = true; });
+      setState(() { _message = error is LocalDatabaseFailure && (_scanProgress?.scannedMessageCount ?? 0) == 0
+          ? 'Scansione non avviata: archivio locale non disponibile (codice: $code).'
+          : 'Scansione non completata (codice: $code). Controlla I miei servizi per eventuali risultati già salvati.'; _isError = true; });
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }

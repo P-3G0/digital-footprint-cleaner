@@ -74,15 +74,28 @@ void main() {
     });
   }
 
-  test('invalid stored enum identifies the affected read stage without deleting data', () async {
+  test('recovers unknown historical status without rewriting the original value or blocking other services', () async {
     await database.customSelect('SELECT 1').get();
-    await database.customStatement('PRAGMA ignore_check_constraints = ON');
-    await database.customStatement("INSERT INTO account_findings (service_name, primary_domain, category, confidence, status) VALUES ('Legacy', 'legacy.test', 'Test', 0.8, 'unknown_status')");
-    await expectLater(repository.getAll(), throwsA(isA<LocalDatabaseFailure>().having(
-      (error) => error.code, 'code', startsWith('db_read_findings_'),
-    )));
-    final rows = await database.customSelect('SELECT COUNT(*) AS count FROM account_findings').getSingle();
-    expect(rows.read<int>('count'), 1);
+    await database.customStatement("INSERT INTO account_findings (id, service_name, primary_domain, category, confidence, status) VALUES (10, 'Legacy', 'legacy.test', 'Test', 0.8, 'unknown_status'), (11, 'Valid', 'valid.test', 'Test', 0.9, 'confirmed'), (12, 'Qualified', 'qualified.test', 'Test', 0.7, 'FindingStatus.dismissed')");
+    await database.customStatement("INSERT INTO account_evidence_entries (finding_id, type, description, semantic_category) VALUES (10, 'unknown_evidence', 'Preserve this', 'unknown_semantic')");
+    final results = await repository.getAll();
+    expect(results, hasLength(3));
+    expect(results[0].status, FindingStatus.legacyReview);
+    expect(results[1].status, FindingStatus.confirmed);
+    expect(results[2].status, FindingStatus.dismissed);
+    expect(results[0].evidence.single.type, EvidenceType.legacyUnknown);
+    expect(results[0].evidence.single.semanticCategory, MessageSemanticCategory.legacyUnknown);
+    final rawStatus = await database.customSelect('SELECT status FROM account_findings WHERE id = 10').getSingle();
+    expect(rawStatus.read<String>('status'), 'unknown_status');
+    expect(await repository.saveScanFindings(List.generate(173, (i) => AccountFinding(
+      serviceName: 'New $i', primaryDomain: 'new$i.test', category: 'Test',
+      confidence: 0.7, evidence: const [],
+    ))), 173);
+    expect(await repository.getAll(), hasLength(176));
+    await repository.updateStatus(results[0], FindingStatus.confirmed);
+    expect((await repository.getAll()).first.status, FindingStatus.confirmed);
+    final newStatus = await database.customSelect('SELECT status FROM account_findings WHERE id = 10').getSingle();
+    expect(newStatus.read<String>('status'), 'confirmed');
   });
 
   test('diagnostics never echo database paths or user data', () {

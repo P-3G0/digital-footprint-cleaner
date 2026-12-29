@@ -77,7 +77,7 @@ class ErasureRepository {
       final ids = <int>[];
       for (final item in selected) {
         final stored = byId[item.id];
-        if (stored == null || stored.status == FindingStatus.dismissed ||
+        if (stored == null || stored.status == FindingStatus.dismissed || stored.status == FindingStatus.legacyReview ||
             stored.primaryDomain != item.primaryDomain || stored.serviceName != item.serviceName) {
           throw StateError('Un servizio selezionato non è più disponibile.');
         }

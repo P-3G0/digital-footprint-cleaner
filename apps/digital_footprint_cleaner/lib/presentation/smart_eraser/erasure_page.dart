@@ -79,6 +79,7 @@ class _ErasurePageState extends State<ErasurePage> {
     final queued = _jobs.map((j) => j.domain).toSet();
     return _findings.where((f) => f.id != null &&
         f.status != FindingStatus.dismissed &&
+        f.status != FindingStatus.legacyReview &&
         queued.add(f.primaryDomain.toLowerCase().trim())).toList();
   }
 

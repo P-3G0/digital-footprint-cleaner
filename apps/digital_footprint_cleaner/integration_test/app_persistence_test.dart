@@ -27,20 +27,29 @@ void main() {
         status: FindingStatus.confirmed,
         evidence: const [AccountEvidence(type: EvidenceType.senderDomain, description: 'Existing evidence')],
       ));
+      await prior.customStatement("INSERT INTO account_findings (service_name, primary_domain, category, confidence, status) VALUES ('Legacy incompatible', 'legacy-unknown.example', 'Test', 0.6, 'unknown_status')");
+      await prior.customStatement("INSERT INTO account_evidence_entries (finding_id, type, description, semantic_category) SELECT id, 'unknown_evidence', 'Legacy evidence', 'unknown_semantic' FROM account_findings WHERE primary_domain = 'legacy-unknown.example'");
     } finally {
       await prior.close();
     }
     final platform = AppDatabase(SqfliteQueryExecutor(path: path, singleInstance: false));
     try {
       final repo = DriftAccountFindingRepository(platform);
-      final existing = (await repo.getAll()).single;
+      final before = await repo.getAll();
+      final existing = before.firstWhere((f) => f.primaryDomain == 'existing.example');
+      final recovered = before.firstWhere((f) => f.primaryDomain == 'legacy-unknown.example');
+      expect(recovered.status, FindingStatus.legacyReview);
+      expect(recovered.evidence.single.type, EvidenceType.legacyUnknown);
+      expect(recovered.evidence.single.semanticCategory, MessageSemanticCategory.legacyUnknown);
       expect(existing.status, FindingStatus.confirmed);
       expect(existing.evidence.single.description, 'Existing evidence');
       expect(await repo.saveScanFindings(List.generate(173, (i) => AccountFinding(
         serviceName: 'Service $i', primaryDomain: 'service$i.example',
         category: 'Test', confidence: 0.7, evidence: const [],
       ))), 173);
-      expect(await repo.getAll(), hasLength(174));
+      expect(await repo.getAll(), hasLength(175));
+      final original = await platform.customSelect("SELECT status FROM account_findings WHERE primary_domain = 'legacy-unknown.example'").getSingle();
+      expect(original.read<String>('status'), 'unknown_status');
     } finally {
       await platform.close();
       await directory.delete(recursive: true);
@@ -63,7 +72,7 @@ void main() {
       }
       await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
       await tester.pumpAndSettle();
-      expect(find.text('SMART ERASER · v0.3.4'), findsOneWidget);
+      expect(find.text('SMART ERASER · v0.3.5'), findsOneWidget);
       expect(find.text('Entra nell’app'), findsNothing);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();

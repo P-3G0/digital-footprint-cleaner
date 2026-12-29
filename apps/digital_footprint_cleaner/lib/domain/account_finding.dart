@@ -2,6 +2,8 @@ enum FindingStatus {
   needsReview,
   confirmed,
   dismissed,
+  // Unrecognized historical state: never eligible for erasure until reviewed.
+  legacyReview,
 }
 
 enum EvidenceType {
@@ -9,6 +11,7 @@ enum EvidenceType {
   linkDomain,
   messagePattern,
   manual,
+  legacyUnknown,
 }
 
 enum MessageSemanticCategory {
@@ -16,6 +19,7 @@ enum MessageSemanticCategory {
   accountSecurity,
   transactional,
   marketing,
+  legacyUnknown,
 }
 
 class AccountEvidence {

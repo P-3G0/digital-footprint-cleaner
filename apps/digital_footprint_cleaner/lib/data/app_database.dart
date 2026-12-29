@@ -6,6 +6,28 @@ import '../domain/account_finding.dart';
 
 part 'app_database.g.dart';
 
+/// Versions predating the current model may have stored qualified enum names
+/// or unknown values. Decode without changing the original SQLite rows.
+/// The fallback is deliberately not a confirmed account or strong evidence.
+class LegacyEnumConverter<T extends Enum> extends TypeConverter<T, String> {
+  const LegacyEnumConverter(this.values, this.fallback, this.prefix);
+  final List<T> values;
+  final T fallback;
+  final String prefix;
+
+  @override
+  T fromSql(String fromDb) {
+    final raw = fromDb.trim();
+    for (final value in values) {
+      if (raw == value.name || raw == '$prefix.${value.name}') return value;
+    }
+    return fallback;
+  }
+
+  @override
+  String toSql(T value) => value.name;
+}
+
 class AccountFindings extends Table {
   IntColumn get id => integer().autoIncrement()();
 
@@ -17,7 +39,7 @@ class AccountFindings extends Table {
 
   RealColumn get confidence => real()();
 
-  TextColumn get status => textEnum<FindingStatus>()();
+  TextColumn get status => text().map(const LegacyEnumConverter<FindingStatus>(FindingStatus.values, FindingStatus.legacyReview, 'FindingStatus'))();
 }
 
 class AccountEvidenceEntries extends Table {
@@ -26,7 +48,7 @@ class AccountEvidenceEntries extends Table {
   IntColumn get findingId =>
       integer().references(AccountFindings, #id, onDelete: KeyAction.cascade)();
 
-  TextColumn get type => textEnum<EvidenceType>()();
+  TextColumn get type => text().map(const LegacyEnumConverter<EvidenceType>(EvidenceType.values, EvidenceType.legacyUnknown, 'EvidenceType'))();
 
   TextColumn get description => text()();
 
@@ -35,7 +57,7 @@ class AccountEvidenceEntries extends Table {
   TextColumn get observedValue => text().nullable()();
 
   TextColumn get semanticCategory =>
-      textEnum<MessageSemanticCategory>().nullable()();
+      text().map(const LegacyEnumConverter<MessageSemanticCategory>(MessageSemanticCategory.values, MessageSemanticCategory.legacyUnknown, 'MessageSemanticCategory')).nullable()();
 }
 
 class ErasureJobs extends Table {

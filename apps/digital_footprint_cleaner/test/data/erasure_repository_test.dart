@@ -38,6 +38,24 @@ void main() {
     expect(await repo.list(), hasLength(1));
   });
 
+  test('unknown legacy status cannot enter deletion queue before explicit review', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final findings = DriftAccountFindingRepository(db);
+    final erasure = ErasureRepository(db);
+    final catalog = await loadErasureCatalog();
+    await db.customSelect('SELECT 1').get();
+    await db.customStatement("INSERT INTO account_findings (service_name, primary_domain, category, confidence, status) VALUES ('Legacy', 'legacy.example', 'Test', 0.8, 'unknown_status')");
+    final legacy = (await findings.getAll()).single;
+    expect(legacy.status, FindingStatus.legacyReview);
+    await expectLater(erasure.prepareFindings([legacy], catalog,
+      ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
+    expect(await erasure.list(), isEmpty);
+    await findings.updateStatus(legacy, FindingStatus.confirmed);
+    expect(await erasure.prepareFindings(await findings.getAll(), catalog,
+      ownershipConfirmed: true, impactAcknowledged: true), hasLength(1));
+  });
+
   test('batch uses stored findings without aliases, skips duplicates and rejects exclusions', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);

@@ -330,6 +330,7 @@ class GmailScanCoordinator {
               'Messaggio transazionale (ordine, pagamento o fattura) osservato in ' + count + ' comunicazioni',
             MessageSemanticCategory.marketing =>
               'Messaggio promozionale/newsletter osservato in ' + count + ' comunicazioni; non prova un account',
+            MessageSemanticCategory.legacyUnknown => 'Evidenza storica non classificata; non prova un account',
           },
           observedAt: aggregate.latestMessageAt,
           observedValue: domain,
@@ -363,7 +364,8 @@ class GmailScanCoordinator {
         (item) =>
             item.type == EvidenceType.messagePattern &&
             item.observedValue == domain &&
-            item.semanticCategory != MessageSemanticCategory.marketing,
+            item.semanticCategory != MessageSemanticCategory.marketing &&
+            item.semanticCategory != MessageSemanticCategory.legacyUnknown,
       );
       final hasMarketingSemantic = evidence.any(
         (item) =>

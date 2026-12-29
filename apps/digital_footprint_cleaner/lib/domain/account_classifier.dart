@@ -17,7 +17,7 @@ class AccountClassifier {
           return false;
         }
         if (item.type == EvidenceType.messagePattern &&
-            item.semanticCategory == null) {
+            (item.semanticCategory == null || item.semanticCategory == MessageSemanticCategory.legacyUnknown)) {
           return false;
         }
         final domain = _normalizeDomain(item.observedValue);
