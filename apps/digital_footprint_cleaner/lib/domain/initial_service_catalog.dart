@@ -195,6 +195,14 @@ const initialServiceCatalog = <ServiceDefinition>[
     category: 'Online services',
     domains: ['medium.com'],
   ),
+  // Both regional domains are listed in the provider's official terms:
+  // https://eu.experteer.com/terms/terms_of_use
+  ServiceDefinition(
+    name: 'Experteer',
+    primaryDomain: 'experteer.it',
+    category: 'Professional networks',
+    domains: ['experteer.it', 'experteer.com'],
+  ),
   ServiceDefinition(
     name: 'GitHub',
     primaryDomain: 'github.com',

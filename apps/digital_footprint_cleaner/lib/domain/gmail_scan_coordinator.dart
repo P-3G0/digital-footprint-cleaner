@@ -1,5 +1,6 @@
 import 'account_classifier.dart';
 import 'account_finding.dart';
+import 'account_quality.dart';
 import '../data/account_finding_repository.dart';
 
 /// Live, privacy-minimized progress for an explicit Gmail content scan.
@@ -117,6 +118,10 @@ class GmailScanResult {
   final int newFindingsCount;
   final bool truncated;
   final bool interrupted;
+
+  int get probableAccountCount => matchedFindings.where(isProbableAccount).map((f) => serviceGroupKey(f.primaryDomain)).toSet().length;
+
+  int get weakEvidenceCount => matchedFindings.where(isWeakEvidence).map((f) => serviceGroupKey(f.primaryDomain)).toSet().length;
 
   int get recognizedServiceCount => matchedFindings
       .where((finding) =>
@@ -381,6 +386,10 @@ class GmailScanCoordinator {
         continue;
       }
       final isInfrastructure = _isMailInfrastructureDomain(domain);
+      final hasLifecycle = domainEvidence.any((item) =>
+          item.type == EvidenceType.messagePattern &&
+          (item.semanticCategory == MessageSemanticCategory.accountLifecycle ||
+              item.semanticCategory == MessageSemanticCategory.accountSecurity));
       findings.add(
         AccountFinding(
           serviceName: domain,
@@ -388,7 +397,7 @@ class GmailScanCoordinator {
           category: isInfrastructure
               ? 'Infrastruttura email - da verificare'
               : 'Dominio/servizio - da verificare',
-          confidence: isInfrastructure ? 0.05 : 0.15,
+          confidence: isInfrastructure ? 0.05 : hasLifecycle ? 0.60 : 0.15,
           evidence: entry.value,
         ),
       );

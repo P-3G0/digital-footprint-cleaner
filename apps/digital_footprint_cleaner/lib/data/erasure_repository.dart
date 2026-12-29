@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../domain/smart_eraser/erasure.dart';
 import 'app_database.dart' hide AccountFinding;
 import '../domain/account_finding.dart';
+import '../domain/account_quality.dart';
 
 class ErasureRepository {
   ErasureRepository(this.database, {DateTime Function()? clock})
@@ -25,12 +26,18 @@ class ErasureRepository {
     if (!ownershipConfirmed || !impactAcknowledged) {
       throw StateError('Conferma proprietà e conseguenze.');
     }
+    if (isProtectedAccountDomain(recipe.domain)) {
+      throw StateError('Account Google protetto.');
+    }
     final alias = normalizeAccountLabel(label);
     return database.transaction(() => _prepareInTransaction(recipe, alias));
   }
 
   /// Must be called within the enclosing write transaction.
   Future<int> _prepareInTransaction(ErasureRecipe recipe, String alias) async {
+    if (isProtectedAccountDomain(recipe.domain)) {
+      throw StateError('Account Google protetto.');
+    }
     final existing = await (database.select(database.erasureJobs)
           ..where((t) =>
               t.domain.equals(recipe.domain) & t.accountLabel.equals(alias)))
@@ -71,8 +78,15 @@ class ErasureRepository {
     return database.transaction(() async {
       final current = await database.select(database.accountFindings).get();
       final byId = {for (final finding in current) finding.id: finding};
+      // Trust only persisted evidence, not data supplied by a caller/UI.
+      final evidence = await database.select(database.accountEvidenceEntries).get();
+      final strongIds = evidence.where((item) =>
+          item.type == EvidenceType.messagePattern &&
+          (item.semanticCategory == MessageSemanticCategory.accountLifecycle ||
+              item.semanticCategory == MessageSemanticCategory.accountSecurity))
+          .map((item) => item.findingId).toSet();
       final existing = await list();
-      final queued = existing.map((job) => job.domain).toSet();
+      final queued = existing.map((job) => serviceGroupKey(job.domain)).toSet();
       final catalogByDomain = {for (final recipe in catalog) recipe.domain: recipe};
       final ids = <int>[];
       for (final item in selected) {
@@ -81,8 +95,13 @@ class ErasureRepository {
             stored.primaryDomain != item.primaryDomain || stored.serviceName != item.serviceName) {
           throw StateError('Un servizio selezionato non è più disponibile.');
         }
+        if (isProtectedAccountDomain(stored.primaryDomain) ||
+            (stored.status != FindingStatus.confirmed &&
+                (!strongIds.contains(stored.id) || stored.category.startsWith('Infrastruttura email')))) {
+          throw StateError('Conferma prima gli account privi di evidenza di registrazione.');
+        }
         final domain = stored.primaryDomain.toLowerCase().trim();
-        if (!queued.add(domain)) continue;
+        if (!queued.add(serviceGroupKey(domain))) continue;
         final recipe = catalogByDomain[domain] ?? ErasureRecipe.unlisted(domain, stored.serviceName);
         final id = await _prepareInTransaction(recipe, normalizeAccountLabel('servizio ${stored.id}'));
         ids.add(id);
@@ -103,6 +122,9 @@ class ErasureRepository {
       final job = await (database.select(database.erasureJobs)
             ..where((t) => t.id.equals(id)))
           .getSingle();
+      if (isProtectedAccountDomain(job.domain)) {
+        throw StateError('Account Google protetto.');
+      }
       if (job.domain != recipe.domain || job.recipeVersion != recipe.version) {
         throw StateError('Procedura cambiata: riesamina il sito.');
       }

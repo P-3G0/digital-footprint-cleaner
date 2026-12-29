@@ -5,6 +5,7 @@ on:
     branches:
       - feature/multiplatform-foundation
       - feature/smart-eraser
+      - feature/smart-eraser-v04
     paths:
       - "apps/digital_footprint_cleaner/**"
       - ".github/workflows/flutter-platform-build.yml"

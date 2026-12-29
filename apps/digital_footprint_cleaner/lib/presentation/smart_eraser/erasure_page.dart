@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/app_database.dart' hide AccountFinding;
 import '../../data/account_finding_repository.dart';
 import '../../domain/account_finding.dart';
+import '../../domain/account_quality.dart';
 import '../../data/erasure_repository.dart';
 import '../../domain/smart_eraser/erasure.dart';
 
@@ -76,11 +77,10 @@ class _ErasurePageState extends State<ErasurePage> {
   }
 
   List<AccountFinding> get _eligible {
-    final queued = _jobs.map((j) => j.domain).toSet();
+    final queued = _jobs.map((j) => serviceGroupKey(j.domain)).toSet();
     return _findings.where((f) => f.id != null &&
-        f.status != FindingStatus.dismissed &&
-        f.status != FindingStatus.legacyReview &&
-        queued.add(f.primaryDomain.toLowerCase().trim())).toList();
+        canQueueFinding(f) &&
+        queued.add(serviceGroupKey(f.primaryDomain))).toList();
   }
 
   ErasureRecipe _recipeFor(AccountFinding finding) {
@@ -147,7 +147,7 @@ class _ErasurePageState extends State<ErasurePage> {
   }
 
   Future<void> _guide(ErasureRecipe recipe) async {
-    if (!recipe.hasOfficialGuide) return;
+    if (isProtectedAccountDomain(recipe.domain) || !recipe.hasOfficialGuide) return;
     try {
       if (!await launchUrl(recipe.startUri, mode: LaunchMode.externalApplication)) {
         _message('Browser non disponibile. Riprova dalla coda.');
@@ -158,6 +158,7 @@ class _ErasurePageState extends State<ErasurePage> {
   }
 
   Future<void> _findPrivacyChannel(ErasureRecipe recipe) async {
+    if (isProtectedAccountDomain(recipe.domain)) return;
     final uri = Uri.https('www.google.com', '/search', {
       'q': '${recipe.domain} official privacy delete account',
     });
@@ -298,7 +299,7 @@ class _ErasurePageState extends State<ErasurePage> {
                     const SizedBox(height: 20),
                     if (!_showQueue) ...[
                       Text('Account da eliminare', style: Theme.of(context).textTheme.headlineSmall),
-                      const Text('Seleziona solo i servizi dove hai davvero un account. Gli indizi email non sono una prova di registrazione.'),
+                      const Text('Seleziona gli account che riconosci. Gli indizi deboli richiedono prima una conferma in Account. Google è protetto.'),
                       const SizedBox(height: 12),
                       TextField(
                         decoration: const InputDecoration(labelText: 'Cerca servizio', prefixIcon: Icon(Icons.search)),
@@ -321,7 +322,7 @@ class _ErasurePageState extends State<ErasurePage> {
                       ]),
                       if (eligible.isEmpty)
                         const Card(child: Padding(padding: EdgeInsets.all(16),
-                          child: Text('Nessun servizio da selezionare. Esegui una scansione oppure controlla la coda.'))),
+                          child: Text('Nessun account selezionabile. Conferma gli account che riconosci nella lista Account.'))),
                       for (final finding in visible)
                         Card(
                           margin: const EdgeInsets.only(bottom: 8),
@@ -395,11 +396,12 @@ class _ErasurePageState extends State<ErasurePage> {
           if (recipe != null && !recipe.hasOfficialGuide) const Text('Procedura ufficiale da verificare.'),
           Chip(label: Text(state.label)),
           if (job.dueAt != null) Text('Promemoria indicativo: ${job.dueAt!.toLocal().toString().split(' ').first}. Non prova la cancellazione.'),
+          if (isProtectedAccountDomain(job.domain)) const Text('Account protetto: procedura bloccata. Puoi conservare o rimuovere lo storico locale.'),
           if (recipe == null) const Text('Procedura da riesaminare.'),
           if (state == ErasureState.waitingProvider || state == ErasureState.privacyPending)
             const Text('Non riaccedere all’account in attesa: potresti annullare la cancellazione.'),
           Wrap(spacing: 8, children: [
-            if (recipe != null && !state.terminal) ...[
+            if (recipe != null && !state.terminal && !isProtectedAccountDomain(job.domain)) ...[
               if (state != ErasureState.waitingProvider && state != ErasureState.privacyPending)
                 OutlinedButton(
                   onPressed: () => recipe.hasOfficialGuide ? _guide(recipe) : _findPrivacyChannel(recipe),

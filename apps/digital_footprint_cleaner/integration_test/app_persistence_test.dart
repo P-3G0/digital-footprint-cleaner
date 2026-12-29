@@ -47,7 +47,10 @@ void main() {
         serviceName: 'Service $i', primaryDomain: 'service$i.example',
         category: 'Test', confidence: 0.7, evidence: const [],
       ))), 173);
-      expect(await repo.getAll(), hasLength(175));
+      final saved = await repo.getAll();
+      expect(saved, hasLength(175));
+      expect(saved.where((item) => item.primaryDomain.startsWith('service') &&
+          item.status == FindingStatus.needsReview), hasLength(173));
       final original = await platform.customSelect("SELECT status FROM account_findings WHERE primary_domain = 'legacy-unknown.example'").getSingle();
       expect(original.read<String>('status'), 'unknown_status');
     } finally {
@@ -67,12 +70,13 @@ void main() {
           primaryDomain: 'batch-${name.toLowerCase()}.example',
           category: 'Integration test',
           confidence: 0.9,
+          status: FindingStatus.confirmed,
           evidence: const [],
         ));
       }
       await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
       await tester.pumpAndSettle();
-      expect(find.text('SMART ERASER · v0.3.5'), findsOneWidget);
+      expect(find.text('SMART ERASER · v0.4.0'), findsOneWidget);
       expect(find.text('Entra nell’app'), findsNothing);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();

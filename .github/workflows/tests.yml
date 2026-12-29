@@ -5,6 +5,7 @@ on:
       - main
       - feature/multiplatform-foundation
       - feature/smart-eraser
+      - feature/smart-eraser-v04
   pull_request:
 jobs:
   test:

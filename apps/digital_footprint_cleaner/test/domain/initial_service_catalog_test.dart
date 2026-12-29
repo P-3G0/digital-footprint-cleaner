@@ -9,7 +9,7 @@ void main() {
         .map((service) => service.primaryDomain)
         .toList();
 
-    expect(initialServiceCatalog, hasLength(33));
+    expect(initialServiceCatalog, hasLength(34));
     expect(domains.toSet(), hasLength(domains.length));
   });
 

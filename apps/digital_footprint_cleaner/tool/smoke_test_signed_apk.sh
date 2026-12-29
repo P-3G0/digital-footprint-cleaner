@@ -44,6 +44,7 @@ python3 - "$fixture/legacy.sqlite" <<'PY_FIXTURE'
 import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
     db.execute("INSERT INTO account_findings (service_name, primary_domain, category, confidence, status) VALUES ('CI legacy fixture', 'fixture.invalid', 'Test', 0.8, 'unknown_status')")
+    db.execute("INSERT INTO account_findings (service_name, primary_domain, category, confidence, status) VALUES ('CI canonical fixture', 'canonical.invalid', 'Test', 0.6, 'needsReview')")
     db.execute("INSERT INTO account_evidence_entries (finding_id, type, description, semantic_category) SELECT id, 'unknown_evidence', 'Synthetic legacy evidence', 'unknown_semantic' FROM account_findings WHERE primary_domain = 'fixture.invalid'")
 PY_FIXTURE
 adb push "$fixture/legacy.sqlite" "$db"
@@ -53,4 +54,5 @@ adb shell restorecon "$db"
 # Remove only stale journal files in the disposable fixture, never a real user's database.
 adb shell rm -f "$db-wal" "$db-shm" "$db-journal"
 check_startup 'DFC_LOCAL_DB_LEGACY_RECOVERED'
+adb logcat -d -s flutter:I | grep -q 'DFC_LOCAL_DB_STATUS_COUNTS pending=1 legacy=1'
 echo 'Signed release APK historical enum regression passed.'

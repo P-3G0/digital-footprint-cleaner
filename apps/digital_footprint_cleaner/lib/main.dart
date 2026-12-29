@@ -9,6 +9,7 @@ import 'data/erasure_repository.dart';
 import 'presentation/smart_eraser/erasure_page.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
+import 'domain/account_quality.dart';
 import 'domain/mailbox_identity.dart';
 import 'data/google_identity_runtime.dart';
 import 'data/android_gmail_authorization_provider.dart';
@@ -182,7 +183,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800, letterSpacing: 0.8)),
                 const SizedBox(height: 12),
-                const Text('SMART ERASER · v0.3.5', style: TextStyle(color: _DfcPalette.cyan)),
+                const Text('SMART ERASER · v0.4.0', style: TextStyle(color: _DfcPalette.cyan)),
               ],
             ),
           ),
@@ -435,6 +436,7 @@ class _DashboardPageState extends State<DashboardPage> {
     try {
       final result = await widget.repository.getAll();
       debugPrint('DFC_LOCAL_DB_READY');
+      debugPrint('DFC_LOCAL_DB_STATUS_COUNTS pending=${result.where((finding) => finding.status == FindingStatus.needsReview).length} legacy=${result.where((finding) => finding.status == FindingStatus.legacyReview).length}');
       if (result.any((finding) => finding.status == FindingStatus.legacyReview)) {
         debugPrint('DFC_LOCAL_DB_LEGACY_RECOVERED');
       }
@@ -452,8 +454,12 @@ class _DashboardPageState extends State<DashboardPage> {
       future: _findingsFuture,
       builder: (context, snapshot) {
         final findings = snapshot.data ?? const <AccountFinding>[];
-        final active = findings.where((f) => f.status != FindingStatus.dismissed).length;
-        final review = findings.where((f) => f.status == FindingStatus.needsReview || f.status == FindingStatus.legacyReview).length;
+        final probable = findings.where(isProbableAccount)
+            .map((f) => serviceGroupKey(f.primaryDomain)).toSet();
+        final review = findings.where((f) => f.status != FindingStatus.dismissed && isWeakEvidence(f))
+            .map((f) => serviceGroupKey(f.primaryDomain)).toSet()
+            .difference(probable).length;
+        final active = probable.length;
         final loading = snapshot.connectionState == ConnectionState.waiting;
         return ListView(
           padding: const EdgeInsets.all(20),
@@ -467,11 +473,11 @@ class _DashboardPageState extends State<DashboardPage> {
               child: Row(children: [
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(snapshot.hasError ? '—' : loading ? '…' : '$active', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: _DfcPalette.cyan)),
-                  const Text('Servizi individuati'),
+                  const Text('Account probabili'),
                 ])),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(snapshot.hasError ? '—' : loading ? '…' : '$review', style: Theme.of(context).textTheme.headlineMedium),
-                  const Text('Da verificare'),
+                  const Text('Altri indizi'),
                 ])),
               ]),
             )),
@@ -514,7 +520,7 @@ class _DashboardPageState extends State<DashboardPage> {
             const SizedBox(height: 12),
             const Text('Le operazioni esterne richiedono la tua autorizzazione. I risultati restano sul dispositivo.', style: TextStyle(color: _DfcPalette.paleLavender)),
             const SizedBox(height: 12),
-            const Text('v0.3.5', style: TextStyle(color: _DfcPalette.cyan)),
+            const Text('v0.4.0', style: TextStyle(color: _DfcPalette.cyan)),
           ],
         );
       },
@@ -610,6 +616,45 @@ class _AccountsPageState extends State<AccountsPage> {
     }
   }
 
+  Widget _findingCard(AccountFinding finding) => _AccountFindingCard(
+        key: ValueKey(finding.id ?? finding.primaryDomain),
+        finding: finding,
+        onConfirm: () => _updateStatus(finding, FindingStatus.confirmed),
+        onDismiss: () => _updateStatus(finding, FindingStatus.dismissed),
+        onReset: () => _updateStatus(finding, FindingStatus.needsReview),
+        onErase: widget.repository is DriftAccountFindingRepository && canQueueFinding(finding)
+            ? () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => ErasurePage(
+                  repository: ErasureRepository(
+                    (widget.repository as DriftAccountFindingRepository).database,
+                  ),
+                  initialDomain: finding.primaryDomain,
+                ),
+              ))
+            : null,
+      );
+
+  List<Widget> _groupedCards(List<AccountFinding> findings) {
+    final groups = <String, List<AccountFinding>>{};
+    for (final finding in findings) {
+      groups.putIfAbsent(serviceGroupKey(finding.primaryDomain), () => []).add(finding);
+    }
+    return groups.entries.map<Widget>((entry) {
+      final items = entry.value;
+      if (items.length == 1) return _findingCard(items.single);
+      final service = catalogServiceFor(entry.key);
+      return Card(
+        child: ExpansionTile(
+          key: PageStorageKey('service-group-${entry.key}'),
+          title: Text(service?.name ?? entry.key),
+          subtitle: Text('${items.length} corrispondenze · verifica i dettagli'),
+          // Existing records and decisions remain separate; only the view groups.
+          children: items.map(_findingCard).toList(),
+        ),
+      );
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final visibleFindings = _findings.asMap().entries.where((entry) {
@@ -623,6 +668,18 @@ class _AccountsPageState extends State<AccountsPage> {
           finding.primaryDomain.toLowerCase().contains(query);
       return matchesStatus && matchesQuery;
     }).toList();
+    visibleFindings.sort((a, b) {
+      final priority = (AccountFinding f) => isProtectedAccountDomain(f.primaryDomain)
+          ? 0 : isProbableAccount(f) ? 1 : belongsInMainList(f) ? 2 : 3;
+      final order = priority(a.value).compareTo(priority(b.value));
+      return order != 0 ? order : b.value.confidence.compareTo(a.value.confidence);
+    });
+
+    final highlightWeak = _searchQuery.trim().isNotEmpty || _statusFilter != null;
+    final primary = visibleFindings.where((entry) =>
+        highlightWeak || belongsInMainList(entry.value)).map((e) => e.value).toList();
+    final other = visibleFindings.where((entry) =>
+        !highlightWeak && !belongsInMainList(entry.value)).map((e) => e.value).toList();
 
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -667,8 +724,8 @@ class _AccountsPageState extends State<AccountsPage> {
                   ),
                   const SizedBox(height: 8),
                   Text('Email analizzate: ${result.scannedMessageCount}'),
-                  Text('Servizi riconosciuti: ${result.recognizedServiceCount}'),
-                  Text('Domini da verificare: ${result.unclassifiedDomainCount}'),
+                  Text('Account probabili: ${result.probableAccountCount}'),
+                  Text('Altri indizi: ${result.weakEvidenceCount}'),
                   Text('Nuovi elementi aggiunti: ${result.newFindingsCount}'),
                   if (result.interrupted) ...[
                     const SizedBox(height: 8),
@@ -683,7 +740,7 @@ class _AccountsPageState extends State<AccountsPage> {
                   ] else ...[
                     const SizedBox(height: 8),
                     const Text(
-                      'Sono mostrati qui sotto i servizi riconosciuti e i domini che richiedono una verifica.',
+                      'Gli indizi non confermano da soli l’esistenza di un account.',
                     ),
                   ],
                 ],
@@ -699,10 +756,7 @@ class _AccountsPageState extends State<AccountsPage> {
           ),
         const SizedBox(height: 6),
         const Text(
-          'I risultati sono salvati localmente su questo dispositivo. '
-          'Conferma un servizio se riconosci di averlo utilizzato; escludilo '
-          'se l’indizio non ti riguarda. Nessuna delle due azioni modifica '
-          'l’account sul sito esterno o cancella email.',
+          'Conferma solo gli account che riconosci. Tocca una scheda per vedere gli indizi.',
         ),
         const SizedBox(height: 16),
         TextField(
@@ -756,22 +810,15 @@ class _AccountsPageState extends State<AccountsPage> {
             padding: EdgeInsets.all(20),
             child: Text('Nessun servizio corrisponde ai filtri selezionati.'),
           )),
-        for (final entry in visibleFindings)
-          _AccountFindingCard(
-            finding: entry.value,
-            onConfirm: () => _updateStatus(entry.value, FindingStatus.confirmed),
-            onDismiss: () => _updateStatus(entry.value, FindingStatus.dismissed),
-            onReset: () => _updateStatus(entry.value, FindingStatus.needsReview),
-            onErase: widget.repository is DriftAccountFindingRepository && entry.value.status != FindingStatus.dismissed && entry.value.status != FindingStatus.legacyReview
-                ? () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => ErasurePage(
-                      repository: ErasureRepository(
-                        (widget.repository as DriftAccountFindingRepository).database,
-                      ),
-                      initialDomain: entry.value.primaryDomain,
-                    ),
-                  ))
-                : null,
+        ..._groupedCards(primary),
+        if (other.isNotEmpty)
+          Card(
+            child: ExpansionTile(
+              key: const PageStorageKey('weak-evidence-group'),
+              title: Text('Altri indizi (${other.length})'),
+              subtitle: const Text('Mittenti, link e newsletter: non sono account verificati.'),
+              children: _groupedCards(other),
+            ),
           ),
       ],
     );
@@ -785,6 +832,7 @@ class _AccountFindingCard extends StatelessWidget {
     required this.onDismiss,
     required this.onReset,
     this.onErase,
+    super.key,
   });
 
   final AccountFinding finding;
@@ -795,25 +843,6 @@ class _AccountFindingCard extends StatelessWidget {
 
   Future<void> _openPublicSearch(BuildContext context) async {
     final query = '${finding.serviceName} ${finding.primaryDomain} account help privacy';
-    final uri = Uri.https('www.google.com', '/search', {'q': query});
-    try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!opened && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Impossibile aprire il browser.')),
-        );
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Ricerca web non disponibile su questo dispositivo.')),
-        );
-      }
-    }
-  }
-
-  Future<void> _openDeletionSearch(BuildContext context) async {
-    final query = '${finding.serviceName} ${finding.primaryDomain} delete account official';
     final uri = Uri.https('www.google.com', '/search', {'q': query});
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -846,83 +875,73 @@ class _AccountFindingCard extends StatelessWidget {
       FindingStatus.dismissed => _DfcPalette.paleLavender,
     };
 
+    final protected = isProtectedAccountDomain(finding.primaryDomain);
+    final quality = protected ? 'Account Google protetto' :
+        isProbableAccount(finding) ? 'Account probabile' : 'Indizio non verificato';
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Expanded(child: Text(finding.serviceName,
-                  style: Theme.of(context).textTheme.titleLarge)),
-              Chip(label: Text(statusLabel), side: BorderSide(color: statusColor)),
-            ]),
-
-            if (finding.status == FindingStatus.legacyReview)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text('Stato precedente non riconosciuto. Conferma o escludi il servizio prima di avviare una cancellazione.'),
-              ),
-            Text('${finding.category} · ${finding.primaryDomain}'),
-            const SizedBox(height: 8),
-            Text('Forza indicativa dell’indizio: ${(finding.confidence * 100).round()}%'),
-            const SizedBox(height: 8),
-            Text('Evidenze: ${finding.evidence.length}'),
-            for (final evidence in finding.evidence)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(evidence.type == EvidenceType.legacyUnknown || evidence.semanticCategory == MessageSemanticCategory.legacyUnknown
-                  ? '• Evidenza storica non classificata: ${evidence.description}'
-                  : '• ${evidence.description}'),
-              ),
-            const SizedBox(height: 12),
-            Text(
-              'Conferma: sposta il servizio in “Confermati”. '
-              'Escludi: lo sposta in “Esclusi” e lo toglie dai servizi da verificare.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: _DfcPalette.paleLavender,
-                  ),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExpansionTile(
+            key: PageStorageKey('finding-details-${finding.id ?? finding.primaryDomain}'),
+            leading: Icon(protected ? Icons.lock_outline : Icons.language_outlined,
+                color: _DfcPalette.cyan),
+            title: Text(finding.serviceName, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(finding.primaryDomain, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(quality, style: Theme.of(context).textTheme.bodySmall),
+                if (!protected) Text(statusLabel, style: TextStyle(color: statusColor)),
+              ],
             ),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 4, children: [
-              if (finding.status != FindingStatus.confirmed)
-                OutlinedButton.icon(
-                  onPressed: onConfirm,
-                  icon: const Icon(Icons.check),
-                  label: const Text('Conferma'),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            children: [
+              if (protected)
+                const Text('Questo account è protetto da Smart Eraser perché può controllare l’accesso alla casella Gmail.'),
+              if (finding.status == FindingStatus.legacyReview)
+                const Text('Decisione precedente non riconosciuta. Conferma o escludi il servizio.'),
+              Text(finding.category),
+              Text('Forza indicativa dell’indizio: ${(finding.confidence * 100).round()}%'),
+              Text('Evidenze: ${finding.evidence.length}'),
+              for (final evidence in finding.evidence)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(evidence.type == EvidenceType.legacyUnknown ||
+                          evidence.semanticCategory == MessageSemanticCategory.legacyUnknown
+                      ? '• Evidenza storica non classificata: ${evidence.description}'
+                      : '• ${evidence.description}'),
                 ),
-              if (finding.status != FindingStatus.dismissed)
-                OutlinedButton.icon(
-                  onPressed: onDismiss,
-                  icon: const Icon(Icons.close),
-                  label: const Text('Escludi'),
-                ),
-              if (finding.status != FindingStatus.needsReview && finding.status != FindingStatus.legacyReview)
-                TextButton(onPressed: onReset, child: const Text('Annulla decisione')),
-              OutlinedButton.icon(
+              TextButton.icon(
                 onPressed: () => _openPublicSearch(context),
                 icon: const Icon(Icons.travel_explore),
                 label: const Text('Ricerca web'),
               ),
-              if (finding.status != FindingStatus.legacyReview)
-              TextButton.icon(
-                onPressed: onErase ?? () => _openDeletionSearch(context),
-                icon: const Icon(Icons.delete_outline),
-                label: Text(onErase != null ? 'Seleziona per eliminare' : 'Come eliminare account'),
-              ),
-            ]),
-            const SizedBox(height: 6),
-            Text(
-              'La ricerca apre il browser e usa solo nome e dominio del servizio, non il tuo indirizzo email. '
-              'I risultati web sono indizi: verifica sempre che il sito sia quello ufficiale. '
-              'Nessun account viene eliminato automaticamente.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: _DfcPalette.paleLavender,
-                  ),
+              if (onErase != null && !protected)
+                TextButton.icon(
+                  onPressed: onErase,
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Seleziona per eliminare'),
+                ),
+            ],
+          ),
+          if (!protected)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Wrap(spacing: 4, children: [
+                if (finding.status != FindingStatus.confirmed)
+                  TextButton.icon(onPressed: onConfirm, icon: const Icon(Icons.check),
+                    label: const Text('Conferma')),
+                if (finding.status != FindingStatus.dismissed)
+                  TextButton.icon(onPressed: onDismiss, icon: const Icon(Icons.close),
+                    label: const Text('Escludi')),
+                if (finding.status == FindingStatus.confirmed || finding.status == FindingStatus.dismissed)
+                  TextButton(onPressed: onReset, child: const Text('Annulla decisione')),
+              ]),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -1434,7 +1453,7 @@ class _ScanPageState extends State<ScanPage> {
                     if (_scanResult != null) ...[
                       const SizedBox(height: 12),
                       Text('Email analizzate: ${_scanResult!.scannedMessageCount}${_scanResult!.interrupted ? ' (risultati parziali)' : _scanResult!.truncated ? ' (limite raggiunto)' : ''}'),
-                      Text('Servizi riconosciuti: ${_scanResult!.recognizedServiceCount} · Domini da verificare: ${_scanResult!.unclassifiedDomainCount}'),
+                      Text('Account probabili: ${_scanResult!.probableAccountCount} · Altri indizi: ${_scanResult!.weakEvidenceCount}'),
                       for (final finding in _scanResult!.matchedFindings)
                         ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.language), title: Text(finding.serviceName), subtitle: Text(finding.primaryDomain), trailing: Text('${(finding.confidence * 100).round()}%')),
                     ],

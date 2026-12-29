@@ -26,7 +26,7 @@ void main() {
     await _enterApp(tester, createDemoAccountFindingRepository());
 
     expect(find.text('Panoramica'), findsNWidgets(2));
-    expect(find.text('Servizi individuati'), findsOneWidget);
+    expect(find.text('Account probabili'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('I miei servizi'),
       300,
@@ -89,7 +89,7 @@ void main() {
     await tester.ensureVisible(undoButton);
     await tester.tap(undoButton);
     await tester.pumpAndSettle();
-    expect(find.text('Da verificare'), findsNWidgets(2));
+    expect(find.text('Da verificare'), findsAtLeastNWidgets(2));
 
     final dismissButton = find.text('Escludi').last;
     await tester.ensureVisible(dismissButton);

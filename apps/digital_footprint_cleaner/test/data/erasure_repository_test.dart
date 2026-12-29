@@ -86,4 +86,49 @@ void main() {
     expect(await erasure.prepareFindings(selected, catalog,
         ownershipConfirmed: true, impactAcknowledged: true), isEmpty);
   });
+
+  test('rejects weak and protected findings even if caller forges strong evidence', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final findings = DriftAccountFindingRepository(db);
+    final erasure = ErasureRepository(db);
+    final catalog = await loadErasureCatalog();
+    await findings.add(AccountFinding(
+      serviceName: 'Weak', primaryDomain: 'weak.example', category: 'Test',
+      confidence: 0.9, evidence: const [],
+    ));
+    await findings.add(AccountFinding(
+      serviceName: 'Google', primaryDomain: 'google.com', category: 'Test',
+      confidence: 0.9, evidence: const [], status: FindingStatus.confirmed,
+    ));
+    await findings.add(AccountFinding(
+      serviceName: 'Strong', primaryDomain: 'strong.example', category: 'Test',
+      confidence: 0.6, evidence: const [
+        AccountEvidence(type: EvidenceType.messagePattern, description: 'Registration',
+          semanticCategory: MessageSemanticCategory.accountLifecycle),
+      ],
+    ));
+    final rows = await findings.getAll();
+    final weak = rows.firstWhere((f) => f.primaryDomain == 'weak.example');
+    final forged = weak.copyWith(status: FindingStatus.confirmed, evidence: const [
+      AccountEvidence(type: EvidenceType.messagePattern, description: 'Forged',
+        semanticCategory: MessageSemanticCategory.accountLifecycle),
+    ]);
+    final google = rows.firstWhere((f) => f.primaryDomain == 'google.com');
+    final strong = rows.firstWhere((f) => f.primaryDomain == 'strong.example');
+    for (final invalid in [forged, google]) {
+      await expectLater(erasure.prepareFindings([strong, invalid], catalog,
+        ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
+      expect(await erasure.list(), isEmpty);
+    }
+    await expectLater(erasure.prepare(ErasureRecipe.unlisted('gmail.com', 'Gmail'),
+      'mine', ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
+    expect(await erasure.prepareFindings([strong], catalog,
+      ownershipConfirmed: true, impactAcknowledged: true), hasLength(1));
+    await findings.updateStatus(weak, FindingStatus.confirmed);
+    expect(await erasure.prepareFindings(await findings.getAll().then(
+      (all) => all.where((f) => f.primaryDomain == 'weak.example').toList()), catalog,
+      ownershipConfirmed: true, impactAcknowledged: true), hasLength(1));
+  });
+
 }
