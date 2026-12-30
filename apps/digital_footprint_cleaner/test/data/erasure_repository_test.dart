@@ -151,4 +151,18 @@ void main() {
     expect(job.recipeVersion, 1);
     expect(job.state, ErasureState.prepared.name);
   });
+
+  test('an anomalous repeated host cannot be queued even after a legacy confirmation', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final findings = DriftAccountFindingRepository(db);
+    final erasure = ErasureRepository(db);
+    await findings.add(AccountFinding(
+      serviceName: 'Anomalous host', primaryDomain: 'random1.random1.random1.example',
+      category: 'Test', confidence: 0.9, status: FindingStatus.confirmed, evidence: const [],
+    ));
+    await expectLater(erasure.prepareFindings(await findings.getAll(), await loadErasureCatalog(),
+        ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
+    expect(await erasure.list(), isEmpty);
+  });
 }

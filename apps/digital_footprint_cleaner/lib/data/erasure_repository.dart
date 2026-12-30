@@ -26,8 +26,8 @@ class ErasureRepository {
     if (!ownershipConfirmed || !impactAcknowledged) {
       throw StateError('Conferma proprietà e conseguenze.');
     }
-    if (isProtectedAccountDomain(recipe.domain)) {
-      throw StateError('Account Google protetto.');
+    if (isProtectedAccountDomain(recipe.domain) || hasAnomalousRepeatedHost(recipe.domain)) {
+      throw StateError('Account protetto o dominio anomalo.');
     }
     final alias = normalizeAccountLabel(label);
     return database.transaction(() => _prepareInTransaction(recipe, alias));
@@ -35,8 +35,8 @@ class ErasureRepository {
 
   /// Must be called within the enclosing write transaction.
   Future<int> _prepareInTransaction(ErasureRecipe recipe, String alias) async {
-    if (isProtectedAccountDomain(recipe.domain)) {
-      throw StateError('Account Google protetto.');
+    if (isProtectedAccountDomain(recipe.domain) || hasAnomalousRepeatedHost(recipe.domain)) {
+      throw StateError('Account protetto o dominio anomalo.');
     }
     final existing = await (database.select(database.erasureJobs)
           ..where((t) =>
@@ -96,6 +96,7 @@ class ErasureRepository {
           throw StateError('Un servizio selezionato non è più disponibile.');
         }
         if (isProtectedAccountDomain(stored.primaryDomain) ||
+            hasAnomalousRepeatedHost(stored.primaryDomain) ||
             (stored.status != FindingStatus.confirmed &&
                 (!strongIds.contains(stored.id) || stored.category.startsWith('Infrastruttura email')))) {
           throw StateError('Conferma prima gli account privi di evidenza di registrazione.');
@@ -122,8 +123,8 @@ class ErasureRepository {
       final job = await (database.select(database.erasureJobs)
             ..where((t) => t.id.equals(id)))
           .getSingle();
-      if (isProtectedAccountDomain(job.domain)) {
-        throw StateError('Account Google protetto.');
+      if (isProtectedAccountDomain(job.domain) || hasAnomalousRepeatedHost(job.domain)) {
+        throw StateError('Account protetto o dominio anomalo.');
       }
       if (job.domain != recipe.domain || job.recipeVersion != recipe.version) {
         throw StateError('Procedura cambiata: riesamina il sito.');

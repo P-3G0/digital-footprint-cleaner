@@ -31,10 +31,24 @@ bool hasAccountLifecycleEvidence(AccountFinding finding) => finding.evidence.any
         (item.semanticCategory == MessageSemanticCategory.accountLifecycle ||
             item.semanticCategory == MessageSemanticCategory.accountSecurity));
 
+/// A repeated, identical subdomain label is an anomaly seen in spam-style
+/// sender addresses. It is not proof of maliciousness; keep the evidence,
+/// but require a vetted catalog mapping before offering a deletion action.
+bool hasAnomalousRepeatedHost(String domain) {
+  if (catalogServiceFor(domain) != null) return false;
+  final parts = domain.trim().toLowerCase().split('.');
+  for (var i = 0; i + 2 < parts.length - 1; i++) {
+    if (parts[i].isNotEmpty && parts[i] == parts[i + 1] &&
+        parts[i] == parts[i + 2]) return true;
+  }
+  return false;
+}
+
 /// A strong signal is a reason to review, not proof of account ownership.
 bool isProbableAccount(AccountFinding finding) =>
     finding.status != FindingStatus.dismissed &&
     !isProtectedAccountDomain(finding.primaryDomain) &&
+    !hasAnomalousRepeatedHost(finding.primaryDomain) &&
     (finding.status == FindingStatus.confirmed ||
         (!finding.category.startsWith('Infrastruttura email') &&
             hasAccountLifecycleEvidence(finding)));

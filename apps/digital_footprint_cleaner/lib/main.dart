@@ -714,14 +714,38 @@ class _AccountsPageState extends State<AccountsPage> {
       final items = entry.value;
       if (items.length == 1) return _findingCard(items.single);
       final service = catalogServiceFor(entry.key);
+      final recognized = items.any((item) => item.status == FindingStatus.confirmed);
+      final candidates = items.where((item) => item.status != FindingStatus.dismissed).toList();
+      final canErase = items.any(canQueueFinding);
       return Card(
-        child: ExpansionTile(
-          key: PageStorageKey('service-group-${entry.key}'),
-          title: Text(service?.name ?? entry.key),
-          subtitle: Text('${items.length} riscontri · un servizio'),
-          // Existing records and decisions remain separate; only the view groups.
-          children: items.map(_findingCard).toList(),
-        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ExpansionTile(
+            key: PageStorageKey('service-group-${entry.key}'),
+            title: Text(service?.name ?? entry.key),
+            subtitle: Text('${items.length} riscontri · un servizio${recognized ? " · riconosciuto" : ""}'),
+            // Existing records and evidence remain separate inside the group.
+            children: items.map(_findingCard).toList(),
+          ),
+          if (service != null && !recognized && candidates.isNotEmpty &&
+              !isProtectedAccountDomain(entry.key))
+            TextButton.icon(
+              onPressed: () => _updateStatus(candidates.first, FindingStatus.confirmed),
+              icon: const Icon(Icons.check),
+              label: const Text('Riconosco questo servizio'),
+            ),
+          if (canErase && widget.repository is DriftAccountFindingRepository)
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => ErasurePage(
+                  repository: ErasureRepository((widget.repository as DriftAccountFindingRepository).database),
+                  initialDomain: entry.key, monitorMail: widget.monitorMail,
+                  verifiedEmail: widget.verifiedEmail,
+                ),
+              )),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Seleziona servizio per eliminare'),
+            ),
+        ]),
       );
     }).toList();
   }
@@ -947,7 +971,8 @@ class _AccountFindingCard extends StatelessWidget {
     };
 
     final protected = isProtectedAccountDomain(finding.primaryDomain);
-    final quality = protected ? 'Account Google protetto' :
+    final anomalous = hasAnomalousRepeatedHost(finding.primaryDomain);
+    final quality = protected ? 'Account Google protetto' : anomalous ? 'Dominio anomalo · non selezionabile' :
         isProbableAccount(finding) ? 'Account probabile' : 'Indizio non verificato';
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -973,7 +998,8 @@ class _AccountFindingCard extends StatelessWidget {
               if (protected)
                 const Text('Questo account è protetto da Smart Eraser perché può controllare l’accesso alla casella Gmail.'),
               if (finding.status == FindingStatus.legacyReview)
-                const Text('Decisione precedente non riconosciuta. Conferma o escludi il servizio.'),
+                const Text('Decisione precedente non riconosciuta. Riconosci o escludi il servizio.'),
+              if (anomalous) const Text('Questo indirizzo presenta sottodomini ripetuti. Non è prova di un account e non può avviare cancellazioni.'),
               Text(finding.category),
               Text('Forza indicativa dell’indizio: ${(finding.confidence * 100).round()}%'),
               Text('Evidenze: ${finding.evidence.length}'),
@@ -985,7 +1011,7 @@ class _AccountFindingCard extends StatelessWidget {
                       ? '• Evidenza storica non classificata: ${evidence.description}'
                       : '• ${evidence.description}'),
                 ),
-              TextButton.icon(
+              if (!anomalous) TextButton.icon(
                 onPressed: () => _openPublicSearch(context),
                 icon: const Icon(Icons.travel_explore),
                 label: const Text('Ricerca web'),
@@ -1002,7 +1028,7 @@ class _AccountFindingCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Wrap(spacing: 4, children: [
-                if (finding.status != FindingStatus.confirmed)
+                if (!anomalous && finding.status != FindingStatus.confirmed)
                   TextButton.icon(onPressed: onConfirm, icon: const Icon(Icons.check),
                     label: const Text('È un mio account')),
                 if (finding.status != FindingStatus.dismissed)

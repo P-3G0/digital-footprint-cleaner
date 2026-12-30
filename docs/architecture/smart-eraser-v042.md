@@ -4,6 +4,7 @@ Base: 0.4.1+10 / 29813ac2e5456d776a2cff9bedea476a73063ca7. Nessuna modifica allo
 
 ## Flusso
 - La decisione “È un mio account” è un riconoscimento locale; non chiude il servizio. “Non è mio / escludi” non cancella dal sito.
+- Sottodomini sconosciuti con tre etichette identiche consecutive restano indizi anomali e non possono entrare nella coda; i job storici sono conservati ma bloccati. Un gruppo di alias noto può essere riconosciuto con una sola azione, senza modificare gli altri riscontri.
 - La selezione multipla crea una coda; i domini riconosciuti come alias di un servizio con ricetta sono ricondotti al dominio ufficiale. Nessuna azione esterna è attestata dall'apertura di un sito.
 - Si apre la prima pagina ufficiale; in seguito “Apri prossimo sito” consente di passare al servizio successivo. Lo stato della richiesta è aggiornato solo dopo attestazione dell'utente.
 - Experteer: modulo ufficiale italiano https://www.experteer.it/docs/contact e contatto privacy documentato in https://www.experteer.it/terms/privacy_policy (30/12/2026). Il compositore mailto è facoltativo, precompila una bozza e richiede invio da parte dell'utente; non richiede scope Gmail di scrittura né promette l'eliminazione. Verificare eventuali abbonamenti prima di chiudere.

@@ -194,7 +194,7 @@ class _ErasurePageState extends State<ErasurePage> {
   }
 
   Future<void> _findPrivacyChannel(ErasureRecipe recipe) async {
-    if (isProtectedAccountDomain(recipe.domain)) return;
+    if (isProtectedAccountDomain(recipe.domain) || hasAnomalousRepeatedHost(recipe.domain)) return;
     final uri = Uri.https('www.google.com', '/search', {
       'q': '${recipe.domain} official privacy delete account',
     });
@@ -435,6 +435,7 @@ class _ErasurePageState extends State<ErasurePage> {
 
   Widget _jobCard(ErasureJob job) {
     final state = ErasureState.values.byName(job.state);
+    final blocked = isProtectedAccountDomain(job.domain) || hasAnomalousRepeatedHost(job.domain);
     final recipe = _recipeForJob(job);
     final hints = (_mailReport?.hints ?? const <ErasureMailHint>[]).where((hint) =>
         serviceGroupKey(hint.domain) == serviceGroupKey(job.domain) && !hint.receivedAt.isBefore(job.consentAt)).toList();
@@ -451,12 +452,12 @@ class _ErasurePageState extends State<ErasurePage> {
             Text('${hint.label} · ${hint.receivedAt.toLocal().toString().split(" ").first}. Verifica il mittente in Gmail.'),
           Chip(label: Text(state.label)),
           if (job.dueAt != null) Text('Promemoria indicativo: ${job.dueAt!.toLocal().toString().split(' ').first}. Non prova la cancellazione.'),
-          if (isProtectedAccountDomain(job.domain)) const Text('Account protetto: procedura bloccata. Puoi conservare o rimuovere lo storico locale.'),
+          if (blocked) const Text('Account protetto o dominio anomalo: procedura bloccata. Nessuna azione esterna. Puoi rimuovere lo storico locale.'),
           if (recipe == null) const Text('Procedura da riesaminare.'),
           if (state == ErasureState.waitingProvider || state == ErasureState.privacyPending)
             const Text('Non riaccedere all’account in attesa: potresti annullare la cancellazione.'),
           Wrap(spacing: 8, children: [
-            if (recipe != null && !state.terminal && !isProtectedAccountDomain(job.domain)) ...[
+            if (recipe != null && !state.terminal && !blocked) ...[
               if (state != ErasureState.waitingProvider && state != ErasureState.privacyPending)
                 OutlinedButton(
                   onPressed: () => recipe.hasOfficialGuide ? _openJob(job) : _findPrivacyChannel(recipe),
