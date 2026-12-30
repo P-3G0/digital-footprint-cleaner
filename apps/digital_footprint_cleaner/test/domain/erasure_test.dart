@@ -1,12 +1,13 @@
 import 'package:digital_footprint_cleaner/domain/smart_eraser/erasure.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:digital_footprint_cleaner/domain/smart_eraser/erasure_mail_monitor.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('bundled catalog contains twenty unique sources; all automation denied', () async {
+  test('bundled catalog contains twenty-one unique sources; all automation denied', () async {
     final catalog = await loadErasureCatalog();
-    expect(catalog, hasLength(20));
+    expect(catalog, hasLength(21));
     expect(catalog.every((r) => !r.allowsAutomation), isTrue);
     expect(catalog.where((r) => r.policy == 'prohibited'), hasLength(3));
   });
@@ -30,5 +31,29 @@ void main() {
     expect(classifyErasureSubject('Your account has been deleted'), EmailSignal.completion);
     expect(classifyErasureSubject('Your request was received'), EmailSignal.received);
     expect(classifyErasureSubject('Welcome'), EmailSignal.unknown);
+  });
+
+  test('monitor only covers nonterminal, current, documented routes and known aliases', () async {
+    final catalog = await loadErasureCatalog();
+    final now = DateTime.utc(2026, 12, 30);
+    final targets = buildMonitorTargets(catalog: catalog, jobs: [
+      (domain: 'experteer.it', version: 1, consentAt: now, state: ErasureState.prepared),
+      (domain: 'spotify.com', version: 1, consentAt: now, state: ErasureState.reportedClosed),
+      (domain: 'duolingo.com', version: 0, consentAt: now, state: ErasureState.prepared),
+      (domain: 'unknown.example', version: 0, consentAt: now, state: ErasureState.prepared),
+      (domain: 'google.com', version: 1, consentAt: now, state: ErasureState.prepared),
+    ]);
+    expect(targets, {'experteer.it': now, 'experteer.com': now});
+    expect(validMonitorDomain('google.com'), isFalse);
+    expect(validMonitorDomain('spotify.com OR from:attacker.test'), isFalse);
+  });
+
+  test('Experteer official privacy composer prepares but does not send', () async {
+    final recipe = (await loadErasureCatalog()).firstWhere((r) => r.domain == 'experteer.it');
+    final uri = privacyComposerUri(recipe, verifiedEmail: 'owner@example.test')!;
+    expect(uri.scheme, 'mailto');
+    expect(uri.path, 'privacy@experteer.it');
+    expect(uri.queryParameters['body'], contains('owner@example.test'));
+    expect(privacyComposerUri(ErasureRecipe.unlisted('unknown.example', 'Unknown')), isNull);
   });
 }

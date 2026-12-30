@@ -65,6 +65,7 @@ class MainActivity : FlutterActivity() {
                 "clearCredentialState" -> clearCredentialState(result)
                 "authorizeGmailReadOnly" -> authorizeGmailReadOnly(call, result)
                 "scanGmailSenderMetadata" -> scanGmailSenderMetadata(call, result)
+                "scanGmailErasureSignals" -> scanGmailSenderMetadata(call, result, monitor = true)
                 "pauseGmailScan" -> {
                     if (pendingGmailScan) gmailScanPauseRequested = true
                     result.success(null)
@@ -367,6 +368,7 @@ class MainActivity : FlutterActivity() {
         gmailAuthorizationInProgress = true
         pendingGmailAuthorizationResult = result
         pendingGmailExpectedEmail = expectedEmail
+        pendingGmailMonitorTargets = emptyMap()
         pendingGmailScan = false
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(GMAIL_READONLY_SCOPE)))
@@ -431,8 +433,20 @@ class MainActivity : FlutterActivity() {
     private fun scanGmailSenderMetadata(
         call: MethodCall,
         result: MethodChannel.Result,
+        monitor: Boolean = false,
     ) {
         val expectedEmail = call.argument<String>("expectedEmail")?.trim()
+        val targets = if (monitor) call.argument<Map<String, Number>>("targets")?.mapValues { it.value.toLong() } else emptyMap()
+        if (targets == null || (monitor && (targets.isEmpty() || targets.size > 40 ||
+                targets.any { (domain, date) ->
+                    domain.length > 253 ||
+                    !Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$").matches(domain) ||
+                    listOf("google.com", "google.it", "gmail.com", "googlemail.com").any { domain == it || domain.endsWith(".$it") } ||
+                    date <= 0L || date > System.currentTimeMillis() + 60000L
+                }))) {
+            result.error("invalid_monitor_targets", "Invalid monitoring targets.", null)
+            return
+        }
         val maxMessages = call.argument<Int>("maxMessages") ?: 500
         val lookbackDays = call.argument<Int>("lookbackDays") ?: 365
         val before = call.argument<Number>("beforeEpochSeconds")?.toLong()
@@ -462,7 +476,8 @@ class MainActivity : FlutterActivity() {
         pendingGmailAuthorizationResult = result
         pendingGmailExpectedEmail = expectedEmail
         gmailScanPauseRequested = false
-        pendingGmailScan = true
+        pendingGmailMonitorTargets = targets
+        pendingGmailScan = !monitor
         pendingGmailScanMaxMessages = maxMessages
         pendingGmailScanLookbackDays = lookbackDays
         pendingGmailScanBefore = before
@@ -557,6 +572,7 @@ class MainActivity : FlutterActivity() {
 
     private var pendingGmailExpectedEmail: String? = null
     private var pendingGmailScan = false
+    private var pendingGmailMonitorTargets: Map<String, Long> = emptyMap()
     private var pendingGmailScanMaxMessages = 500
     private var pendingGmailScanLookbackDays = 365
     private var pendingGmailScanBefore: Long? = null
@@ -597,7 +613,30 @@ class MainActivity : FlutterActivity() {
                         )
                         return@runOnUiThread
                     }
-                    if (pendingGmailScan) {
+                    if (pendingGmailMonitorTargets.isNotEmpty()) {
+                        val targets = pendingGmailMonitorTargets
+                        val monitorResult = pendingGmailAuthorizationResult
+                        gmailProfileExecutor.execute {
+                            try {
+                                val report = GmailSenderMetadataReader().scanErasureSignals(accessToken, targets)
+                                runOnUiThread {
+                                    pendingGmailAuthorizationResult = null
+                                    pendingGmailExpectedEmail = null
+                                    pendingGmailMonitorTargets = emptyMap()
+                                    pendingGmailScan = false
+                                    gmailAuthorizationInProgress = false
+                                    monitorResult?.success(report + ("authorizedEmail" to authorizedEmail))
+                                }
+                            } catch (_: Exception) {
+                                runOnUiThread {
+                                    finishGmailAuthorizationWithError(
+                                        "gmail_erasure_monitor_failed",
+                                        "Gmail confirmations could not be checked.",
+                                    )
+                                }
+                            }
+                        }
+                    } else if (pendingGmailScan) {
                         val scanResult = pendingGmailAuthorizationResult
                         val maxMessages = pendingGmailScanMaxMessages
                         val lookbackDays = pendingGmailScanLookbackDays
@@ -669,6 +708,7 @@ class MainActivity : FlutterActivity() {
                                 runOnUiThread {
                                     pendingGmailAuthorizationResult = null
                                     pendingGmailExpectedEmail = null
+                                    pendingGmailMonitorTargets = emptyMap()
                                     pendingGmailScan = false
                                     gmailAuthorizationInProgress = false
                                     scanResult?.success(payload(batch))
@@ -698,6 +738,7 @@ class MainActivity : FlutterActivity() {
                         val result = pendingGmailAuthorizationResult
                         pendingGmailAuthorizationResult = null
                         pendingGmailExpectedEmail = null
+                        pendingGmailMonitorTargets = emptyMap()
                         pendingGmailScan = false
                         gmailAuthorizationInProgress = false
                         result?.success(
@@ -748,6 +789,7 @@ class MainActivity : FlutterActivity() {
         val result = pendingGmailAuthorizationResult
         pendingGmailAuthorizationResult = null
         pendingGmailExpectedEmail = null
+        pendingGmailMonitorTargets = emptyMap()
         pendingGmailScan = false
         gmailAuthorizationInProgress = false
         result?.success(
@@ -763,6 +805,7 @@ class MainActivity : FlutterActivity() {
         val result = pendingGmailAuthorizationResult
         pendingGmailAuthorizationResult = null
         pendingGmailExpectedEmail = null
+        pendingGmailMonitorTargets = emptyMap()
         pendingGmailScan = false
         gmailAuthorizationInProgress = false
         result?.error(code, message, null)

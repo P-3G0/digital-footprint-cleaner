@@ -67,13 +67,21 @@ class ErasureRecipe {
         highImpact = json['highImpact'] as bool,
         emailConfirmation = json['emailConfirmation'] as bool,
         waitDays = json['waitDays'] as int?,
-        version = json['version'] as int {
+        version = json['version'] as int,
+        privacyContact = json['privacyContact'] as String? {
     if (guide.scheme != 'https' ||
         guide.userInfo.isNotEmpty ||
         guide.host.isEmpty ||
         guide.hasPort ||
         !['unverified', 'prohibited'].contains(policy)) {
       throw const FormatException('Invalid bundled erasure recipe');
+    }
+    final contact = privacyContact;
+    if (contact != null && !RegExp(r'^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+$').hasMatch(contact)) {
+      throw const FormatException('Invalid privacy contact');
+    }
+    if (contact != null && contact.split('@').last.toLowerCase() != domain) {
+      throw const FormatException('Privacy contact must belong to the service');
     }
     final target = action;
     if (target != null && (target.scheme != 'https' || target.userInfo.isNotEmpty ||
@@ -92,7 +100,8 @@ class ErasureRecipe {
         highImpact = true,
         emailConfirmation = false,
         waitDays = null,
-        version = 0;
+        version = 0,
+        privacyContact = null;
 
   bool get hasOfficialGuide => version > 0;
 
@@ -107,6 +116,7 @@ class ErasureRecipe {
   final bool emailConfirmation;
   final int? waitDays;
   final int version;
+  final String? privacyContact;
 
   // No provider has a validated account-deletion automation permission yet.
   bool get allowsAutomation => false;
@@ -140,6 +150,20 @@ String privacyDraft(ErasureRecipe recipe) =>
     'di cancellare i dati personali associati, indicando eventuali dati '
     'conservati, motivazioni e tempi. Vi chiedo conferma dell’esito.\n\n'
     'Cordiali saluti.';
+
+/// Opens a user-controlled composer, never sends mail. Address is restricted
+/// to an officially documented, bundled service contact.
+Uri? privacyComposerUri(ErasureRecipe recipe, {String? verifiedEmail}) {
+  final contact = recipe.privacyContact;
+  if (contact == null || !recipe.hasOfficialGuide) return null;
+  final email = verifiedEmail?.trim();
+  final identifier = email != null && RegExp(r'^[^\s@]+@[^\s@]+$').hasMatch(email)
+      ? 'associato a $email' : 'associato all’indirizzo da cui invio questa richiesta';
+  final subject = 'Richiesta di cancellazione account e dati personali';
+  final body = 'Buongiorno,\n\nchiedo la chiusura del mio account $identifier e la cancellazione dei dati personali associati ai sensi dell’art. 17 GDPR, se applicabile. Vi chiedo conferma dell’esito ed eventuali informazioni sui dati da conservare.\n\nCordiali saluti.';
+  return Uri(scheme: 'mailto', path: contact,
+      query: 'subject=${Uri.encodeComponent(subject)}&body=${Uri.encodeComponent(body)}');
+}
 
 enum EmailSignal { unknown, confirmation, cancellationUndo, received, completion }
 

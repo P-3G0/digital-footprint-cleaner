@@ -131,4 +131,24 @@ void main() {
       ownershipConfirmed: true, impactAcknowledged: true), hasLength(1));
   });
 
+
+  test('recognized Experteer aliases create one canonical official procedure', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final findings = DriftAccountFindingRepository(db);
+    final erasure = ErasureRepository(db);
+    for (final domain in ['reply.experteer.it', 'email.experteer.com']) {
+      await findings.add(AccountFinding(
+        serviceName: domain, primaryDomain: domain, category: 'Test',
+        confidence: 0.9, evidence: const [], status: FindingStatus.confirmed,
+      ));
+    }
+    final ids = await erasure.prepareFindings(await findings.getAll(), await loadErasureCatalog(),
+        ownershipConfirmed: true, impactAcknowledged: true);
+    expect(ids, hasLength(1));
+    final job = (await erasure.list()).single;
+    expect(job.domain, 'experteer.it');
+    expect(job.recipeVersion, 1);
+    expect(job.state, ErasureState.prepared.name);
+  });
 }

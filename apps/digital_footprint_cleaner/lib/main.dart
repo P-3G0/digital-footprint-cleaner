@@ -10,6 +10,7 @@ import 'presentation/smart_eraser/erasure_page.dart';
 import 'data/app_database.dart' hide AccountFinding;
 import 'domain/account_finding.dart';
 import 'domain/account_quality.dart';
+import 'domain/smart_eraser/erasure_mail_monitor.dart';
 import 'domain/mailbox_identity.dart';
 import 'data/google_identity_runtime.dart';
 import 'data/android_gmail_authorization_provider.dart';
@@ -184,7 +185,7 @@ class _AppIntroPageState extends State<AppIntroPage> {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800, letterSpacing: 0.8)),
                 const SizedBox(height: 12),
-                const Text('SMART ERASER · v0.4.1', style: TextStyle(color: _DfcPalette.cyan)),
+                const Text('SMART ERASER · v0.4.2', style: TextStyle(color: _DfcPalette.cyan)),
               ],
             ),
           ),
@@ -210,6 +211,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   bool _appIsInBackground = false;
 
   late final List<Widget> _pages;
+  final _scanPageKey = GlobalKey<_ScanPageState>();
+
+  Future<ErasureMailReport?> _monitorMail(Map<String, DateTime> targets) async {
+    final page = _scanPageKey.currentState;
+    final email = page?._identity?.email;
+    if (email == null || page?._gmailGrant == null || gmailAuthorization == null || _activeScan != null) {
+      throw StateError('Gmail not authorized or scan busy');
+    }
+    return gmailAuthorization!.checkErasureMail(expectedEmail: email, targets: targets);
+  }
+
+  String? _verifiedEmail() => _scanPageKey.currentState?._identity?.email;
+
+  ErasureMailMonitor? get _mailMonitor => gmailAuthorization == null ? null : _monitorMail;
   late final googleIdentityLinker = GoogleIdentityRuntime.createForCurrentPlatform();
   late final gmailAuthorization = GoogleIdentityRuntime.createGmailAuthorizationForCurrentPlatform();
   late final GmailScanCoordinator? gmailScanCoordinator = gmailAuthorization == null
@@ -255,7 +270,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final repository = widget.repository;
     if (repository is! DriftAccountFindingRepository) return;
     Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ErasurePage(repository: ErasureRepository(repository.database), initialQueue: queue),
+      builder: (_) => ErasurePage(repository: ErasureRepository(repository.database), initialQueue: queue, monitorMail: _mailMonitor, verifiedEmail: _verifiedEmail),
     ));
   }
 
@@ -265,8 +280,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _pages = [
       _dashboard(),
-      AccountsPage(repository: widget.repository),
+      AccountsPage(repository: widget.repository, monitorMail: _mailMonitor, verifiedEmail: _verifiedEmail),
       ScanPage(
+        key: _scanPageKey,
         onVerify: googleIdentityLinker == null
             ? null
             : (email) => googleIdentityLinker!.link(requestedEmail: email),
@@ -345,7 +361,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _refreshFindings() {
     _pages[0] = _dashboard();
-    _pages[1] = AccountsPage(repository: widget.repository, scanResult: _lastScanResult);
+    _pages[1] = AccountsPage(repository: widget.repository, scanResult: _lastScanResult, monitorMail: _mailMonitor, verifiedEmail: _verifiedEmail);
   }
 
   void _selectTab(int index) {
@@ -569,7 +585,7 @@ class _DashboardPageState extends State<DashboardPage> {
             const SizedBox(height: 12),
             const Text('Le operazioni esterne richiedono la tua autorizzazione. I risultati restano sul dispositivo.', style: TextStyle(color: _DfcPalette.paleLavender)),
             const SizedBox(height: 12),
-            const Text('v0.4.1', style: TextStyle(color: _DfcPalette.cyan)),
+            const Text('v0.4.2', style: TextStyle(color: _DfcPalette.cyan)),
           ],
         );
       },
@@ -608,11 +624,15 @@ class AccountsPage extends StatefulWidget {
   const AccountsPage({
     required this.repository,
     this.scanResult,
+    this.monitorMail,
+    this.verifiedEmail,
     super.key,
   });
 
   final AccountFindingRepository repository;
   final GmailScanResult? scanResult;
+  final ErasureMailMonitor? monitorMail;
+  final String? Function()? verifiedEmail;
 
   @override
   State<AccountsPage> createState() => _AccountsPageState();
@@ -678,6 +698,8 @@ class _AccountsPageState extends State<AccountsPage> {
                     (widget.repository as DriftAccountFindingRepository).database,
                   ),
                   initialDomain: finding.primaryDomain,
+                  monitorMail: widget.monitorMail,
+                  verifiedEmail: widget.verifiedEmail,
                 ),
               ))
             : null,
@@ -696,7 +718,7 @@ class _AccountsPageState extends State<AccountsPage> {
         child: ExpansionTile(
           key: PageStorageKey('service-group-${entry.key}'),
           title: Text(service?.name ?? entry.key),
-          subtitle: Text('${items.length} corrispondenze · verifica i dettagli'),
+          subtitle: Text('${items.length} riscontri · un servizio'),
           // Existing records and decisions remain separate; only the view groups.
           children: items.map(_findingCard).toList(),
         ),
@@ -745,7 +767,7 @@ class _AccountsPageState extends State<AccountsPage> {
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => ErasurePage(repository: ErasureRepository(
                   (widget.repository as DriftAccountFindingRepository).database,
-                )),
+                ), monitorMail: widget.monitorMail, verifiedEmail: widget.verifiedEmail),
               )),
               icon: const Icon(Icons.checklist),
               label: const Text('Seleziona account da eliminare'),
@@ -982,10 +1004,10 @@ class _AccountFindingCard extends StatelessWidget {
               child: Wrap(spacing: 4, children: [
                 if (finding.status != FindingStatus.confirmed)
                   TextButton.icon(onPressed: onConfirm, icon: const Icon(Icons.check),
-                    label: const Text('Conferma')),
+                    label: const Text('È un mio account')),
                 if (finding.status != FindingStatus.dismissed)
                   TextButton.icon(onPressed: onDismiss, icon: const Icon(Icons.close),
-                    label: const Text('Escludi')),
+                    label: const Text('Non è mio / escludi')),
                 if (finding.status == FindingStatus.confirmed || finding.status == FindingStatus.dismissed)
                   TextButton(onPressed: onReset, child: const Text('Annulla decisione')),
               ]),

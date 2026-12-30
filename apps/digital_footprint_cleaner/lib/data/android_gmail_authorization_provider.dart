@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../domain/smart_eraser/erasure.dart';
+import '../domain/smart_eraser/erasure_mail_monitor.dart';
+
 /// The only Gmail scope requested by the Android authorization POC.
 const gmailReadOnlyScope = 'https://www.googleapis.com/auth/gmail.readonly';
 
@@ -122,6 +125,62 @@ class AndroidGmailAuthorizationProvider {
   /// The native scan completes its current Gmail page before returning a
   /// continuation. There is no interruption of local database transactions.
   Future<void> requestScanPause() => _channel.invokeMethod<void>('pauseGmailScan');
+
+  /// Only metadata-derived hints from Gmail's read-only API. No body, links,
+  /// subject or message ID crosses the platform channel.
+  Future<ErasureMailReport?> checkErasureMail({
+    required String expectedEmail,
+    required Map<String, DateTime> targets,
+  }) async {
+    final email = expectedEmail.trim();
+    if (!email.contains('@') || targets.isEmpty || targets.length > 40 ||
+        targets.keys.any((domain) => !validMonitorDomain(domain))) {
+      throw ArgumentError('Invalid mailbox or monitoring targets.');
+    }
+    final response = await _channel.invokeMapMethod<String, Object?>(
+      'scanGmailErasureSignals',
+      <String, Object>{
+        'expectedEmail': email,
+        'targets': targets.map((domain, date) =>
+            MapEntry(domain, date.millisecondsSinceEpoch)),
+      },
+    );
+    if (response?['cancelled'] == true) return null;
+    final authorized = response?['authorizedEmail'];
+    final count = response?['checkedMessages'];
+    final partial = response?['partial'];
+    final rawHints = response?['hints'];
+    if (authorized is! String || authorized.toLowerCase() != email.toLowerCase() ||
+        count is! int || count < 0 || count > 100 || partial is! bool ||
+        rawHints is! List || rawHints.length > 100) {
+      throw PlatformException(code: 'invalid_erasure_monitor_response');
+    }
+    final hints = <ErasureMailHint>[];
+    for (final raw in rawHints) {
+      if (raw is! Map) {
+        throw PlatformException(code: 'invalid_erasure_monitor_response');
+      }
+      final domain = raw['domain'];
+      final signal = raw['signal'];
+      final time = raw['receivedAtEpochMillis'];
+      if (domain is! String || !targets.containsKey(domain) ||
+          signal is! String || time is! int ||
+          time < targets[domain]!.millisecondsSinceEpoch ||
+          time > DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch) {
+        throw PlatformException(code: 'invalid_erasure_monitor_response');
+      }
+      final kinds = EmailSignal.values.where((kind) =>
+          kind != EmailSignal.unknown && kind.name == signal);
+      if (kinds.isEmpty) {
+        throw PlatformException(code: 'invalid_erasure_monitor_response');
+      }
+      hints.add(ErasureMailHint(domain, kinds.single,
+          DateTime.fromMillisecondsSinceEpoch(time, isUtc: true)));
+    }
+    return ErasureMailReport(
+      hints: List.unmodifiable(hints), checkedMessages: count, partial: partial,
+    );
+  }
 
   Future<void> revokeAccess({required String email}) async {
     final account = email.trim();

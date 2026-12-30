@@ -8,13 +8,16 @@ import '../../domain/account_finding.dart';
 import '../../domain/account_quality.dart';
 import '../../data/erasure_repository.dart';
 import '../../domain/smart_eraser/erasure.dart';
+import '../../domain/smart_eraser/erasure_mail_monitor.dart';
 
 class ErasurePage extends StatefulWidget {
-  const ErasurePage({required this.repository, this.initialDomain, this.initialQueue = false, super.key});
+  const ErasurePage({required this.repository, this.initialDomain, this.initialQueue = false, this.monitorMail, this.verifiedEmail, super.key});
 
   final ErasureRepository repository;
   final String? initialDomain;
   final bool initialQueue;
+  final ErasureMailMonitor? monitorMail;
+  final String? Function()? verifiedEmail;
 
   @override
   State<ErasurePage> createState() => _ErasurePageState();
@@ -32,6 +35,9 @@ class _ErasurePageState extends State<ErasurePage> {
   bool _showQueue = false;
   bool _saving = false;
   bool _initialized = false;
+  bool _checkingMail = false;
+  ErasureMailReport? _mailReport;
+  final Set<int> _opened = {};
 
   @override
   void initState() {
@@ -52,7 +58,7 @@ class _ErasurePageState extends State<ErasurePage> {
         _findings = findings;
         if (!_initialized && widget.initialDomain != null) {
           for (final finding in _eligible) {
-            if (finding.primaryDomain.toLowerCase().trim() == widget.initialDomain?.toLowerCase().trim() && finding.id != null) {
+            if (serviceGroupKey(finding.primaryDomain) == serviceGroupKey(widget.initialDomain!) && finding.id != null) {
               _selected.add(finding.id!);
             }
           }
@@ -78,15 +84,24 @@ class _ErasurePageState extends State<ErasurePage> {
 
   List<AccountFinding> get _eligible {
     final queued = _jobs.map((j) => serviceGroupKey(j.domain)).toSet();
-    return _findings.where((f) => f.id != null &&
-        canQueueFinding(f) &&
-        queued.add(serviceGroupKey(f.primaryDomain))).toList();
+    final candidates = _findings.where((f) => f.id != null && canQueueFinding(f)).toList()
+      ..sort((a, b) {
+        final knownA = _recipeFor(a).hasOfficialGuide ? 1 : 0;
+        final knownB = _recipeFor(b).hasOfficialGuide ? 1 : 0;
+        final knownOrder = knownB.compareTo(knownA);
+        if (knownOrder != 0) return knownOrder;
+        final confirmedA = a.status == FindingStatus.confirmed ? 1 : 0;
+        final confirmedB = b.status == FindingStatus.confirmed ? 1 : 0;
+        final confirmedOrder = confirmedB.compareTo(confirmedA);
+        return confirmedOrder != 0 ? confirmedOrder : b.confidence.compareTo(a.confidence);
+      });
+    return candidates.where((f) => queued.add(serviceGroupKey(f.primaryDomain))).toList();
   }
 
   ErasureRecipe _recipeFor(AccountFinding finding) {
     final domain = finding.primaryDomain.toLowerCase().trim();
     for (final recipe in _recipes) {
-      if (recipe.domain == domain) return recipe;
+      if (recipe.domain == domain || recipe.domain == serviceGroupKey(domain)) return recipe;
     }
     return ErasureRecipe.unlisted(domain, finding.serviceName);
   }
@@ -107,10 +122,10 @@ class _ErasurePageState extends State<ErasurePage> {
             const Text('Confermando dichiari che sono account tuoi e che accetti il rischio di perdere dati, acquisti o accessi. Controlla prima eventuali abbonamenti.'),
             const SizedBox(height: 12),
             for (final finding in selected)
-              Text('• ${finding.serviceName}${_recipeFor(finding).highImpact ? " — verifica dati e acquisti" : ""}'),
+              Text('• ${catalogServiceFor(finding.primaryDomain)?.name ?? finding.serviceName}${_recipeFor(finding).highImpact ? " — verifica dati e acquisti" : ""}'),
             const SizedBox(height: 12),
             Text('$supported procedure ufficiali disponibili; ${selected.length - supported} da verificare.'),
-            const Text('DFC avvia una coda guidata e apre il primo percorso ufficiale disponibile. Accessi, conferme e invio delle richieste restano sul sito.'),
+            const Text('DFC prepara le procedure e apre il primo percorso ufficiale disponibile. Non invia richieste né cancella account da solo. Completa sul sito soltanto i passaggi richiesti.'),
           ],
         )),
         actions: [
@@ -133,12 +148,8 @@ class _ErasurePageState extends State<ErasurePage> {
       });
       _message('${ids.length} procedure aggiunte. Nessun account è ancora cancellato.');
       final newJobs = _jobs.where((job) => ids.contains(job.id));
-      final routes = selected.map(_recipeFor).where((recipe) =>
-          recipe.hasOfficialGuide && newJobs.any((job) => job.domain == recipe.domain)).toList();
-      if (routes.isNotEmpty) {
-        await _guide(routes.firstWhere((recipe) => recipe.action != null,
-            orElse: () => routes.first));
-      }
+      final routes = newJobs.where((job) => _recipeForJob(job)?.hasOfficialGuide == true).toList();
+      if (routes.isNotEmpty) await _openJob(routes.first);
     } catch (_) {
       _message('Non è stato possibile avviare le procedure. Riprova.');
     } finally {
@@ -146,15 +157,40 @@ class _ErasurePageState extends State<ErasurePage> {
     }
   }
 
-  Future<void> _guide(ErasureRecipe recipe) async {
-    if (isProtectedAccountDomain(recipe.domain) || !recipe.hasOfficialGuide) return;
+  Future<bool> _guide(ErasureRecipe recipe) async {
+    if (isProtectedAccountDomain(recipe.domain) || !recipe.hasOfficialGuide) return false;
     try {
       if (!await launchUrl(recipe.startUri, mode: LaunchMode.externalApplication)) {
         _message('Browser non disponibile. Riprova dalla coda.');
+        return false;
       }
+      return true;
     } catch (_) {
       _message('Browser non disponibile. Riprova dalla coda.');
+      return false;
     }
+  }
+
+  ErasureRecipe? _recipeForJob(ErasureJob job) {
+    final matches = _recipes.where((recipe) => recipe.domain == job.domain && recipe.version == job.recipeVersion);
+    if (matches.isNotEmpty) return matches.first;
+    if (job.recipeVersion != 0) return null;
+    final findings = _findings.where((f) => f.primaryDomain.toLowerCase().trim() == job.domain);
+    return ErasureRecipe.unlisted(job.domain, findings.isEmpty ? job.domain : findings.first.serviceName);
+  }
+
+  Future<void> _openJob(ErasureJob job) async {
+    final recipe = _recipeForJob(job);
+    if (recipe == null || !recipe.hasOfficialGuide) return;
+    if (await _guide(recipe) && mounted) setState(() => _opened.add(job.id));
+  }
+
+  ErasureJob? get _nextJob {
+    for (final job in _jobs) {
+      if (job.state == ErasureState.prepared.name && !_opened.contains(job.id) &&
+          !isProtectedAccountDomain(job.domain) && _recipeForJob(job)?.hasOfficialGuide == true) return job;
+    }
+    return null;
   }
 
   Future<void> _findPrivacyChannel(ErasureRecipe recipe) async {
@@ -171,43 +207,43 @@ class _ErasurePageState extends State<ErasurePage> {
     }
   }
 
+  Map<String, DateTime> get _monitorTargets => buildMonitorTargets(
+    jobs: _jobs.map((job) => (domain: job.domain, version: job.recipeVersion,
+      consentAt: job.consentAt, state: ErasureState.values.byName(job.state))),
+    catalog: _recipes,
+  );
+
   Future<void> _checkEmail() async {
-    String subject = '';
-    final signal = await showDialog<EmailSignal>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Controlla una conferma email'),
-        content: TextField(
-          maxLength: 500,
-          decoration: const InputDecoration(labelText: 'Solo oggetto, senza link o codici'),
-          onChanged: (value) => subject = value,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annulla')),
-          FilledButton(onPressed: () => Navigator.pop(context, classifyErasureSubject(subject)),
-            child: const Text('Analizza')),
-        ],
-      ),
-    );
-    if (signal == null) return;
-    _message(switch (signal) {
-      EmailSignal.confirmation => 'Possibile conferma; verifica il mittente.',
-      EmailSignal.cancellationUndo => 'Possibile annullamento: non aprire automaticamente.',
-      EmailSignal.received => 'Possibile ricevuta, esito non verificato.',
-      EmailSignal.completion => 'Possibile esito; verifica personalmente.',
-      EmailSignal.unknown => 'Indizio non riconosciuto.',
-    });
+    final monitor = widget.monitorMail;
+    final targets = _monitorTargets;
+    if (_checkingMail || monitor == null || targets.isEmpty) return;
+    setState(() { _checkingMail = true; _mailReport = null; });
+    try {
+      final result = await monitor(targets);
+      if (!mounted) return;
+      if (result == null) {
+        _message('Controllo annullato. Nessuno stato modificato.');
+      } else {
+        setState(() => _mailReport = result);
+      }
+    } on StateError {
+      _message('Prima verifica il tuo account Google e autorizza Gmail nella sezione Scansione.');
+    } catch (_) {
+      _message('Controllo Gmail non riuscito. Riprova. Nessuno stato modificato.');
+    } finally {
+      if (mounted) setState(() => _checkingMail = false);
+    }
   }
 
   Future<void> _transition(ErasureJob job, ErasureRecipe recipe, ErasureState state) async {
     final target = await showDialog<ErasureState>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Registra esito osservato'),
+        title: const Text('Che cosa è successo sul sito?'),
         children: [
           const Padding(
             padding: EdgeInsets.all(16),
-            child: Text('Seleziona solo ciò che hai verificato personalmente. Non costituisce prova indipendente di DFC.'),
+            child: Text('Scegli solo il passaggio che hai completato realmente. Non viene inviata alcuna richiesta da questo menu.'),
           ),
           for (final option in ErasureState.values.where((to) => canTransition(state, to)))
             SimpleDialogOption(
@@ -253,7 +289,7 @@ class _ErasurePageState extends State<ErasurePage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rimuovere lo storico locale?'),
+        title: const Text('Rimuovere la procedura dalla coda?'),
         content: const Text('Non annulla una richiesta già inviata al sito e non modifica il suo account.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annulla')),
@@ -299,7 +335,7 @@ class _ErasurePageState extends State<ErasurePage> {
                     const SizedBox(height: 20),
                     if (!_showQueue) ...[
                       Text('Account da eliminare', style: Theme.of(context).textTheme.headlineSmall),
-                      const Text('Seleziona gli account che riconosci. Gli indizi deboli richiedono prima una conferma in Account. Google è protetto.'),
+                      const Text('Seleziona soltanto gli account che riconosci come tuoi. I siti senza procedura ufficiale restano da verificare. Google è protetto.'),
                       const SizedBox(height: 12),
                       TextField(
                         decoration: const InputDecoration(labelText: 'Cerca servizio', prefixIcon: Icon(Icons.search)),
@@ -336,14 +372,33 @@ class _ErasurePageState extends State<ErasurePage> {
                                 _selected.remove(finding.id);
                               }
                             }),
-                            title: Text(finding.serviceName),
-                            subtitle: Text('${finding.primaryDomain} · ${finding.status == FindingStatus.confirmed ? "Confermato" : "Da verificare"}\n${_recipeFor(finding).hasOfficialGuide ? (_recipeFor(finding).action != null ? "Accesso diretto" : "Guida ufficiale") : "Canale privacy da verificare"}${_recipeFor(finding).highImpact ? " · attenzione ai dati" : ""}'),
+                            title: Text(catalogServiceFor(finding.primaryDomain)?.name ?? finding.serviceName),
+                            subtitle: Text('${serviceGroupKey(finding.primaryDomain)} · ${finding.status == FindingStatus.confirmed ? "Riconosciuto da te" : "Account probabile"}\n${_recipeFor(finding).hasOfficialGuide ? (_recipeFor(finding).action != null ? "Accesso diretto" : "Guida ufficiale") : "Canale privacy da verificare"}${_recipeFor(finding).highImpact ? " · attenzione ai dati" : ""}'),
                             isThreeLine: true,
                           ),
                         ),
                     ] else ...[
                       Text('Coda di cancellazione', style: Theme.of(context).textTheme.headlineSmall),
-                      const Text('Apri una procedura alla volta, completa i passaggi sul sito e registra l’esito. Nessuna cancellazione è dichiarata senza riscontro.'),
+                      const Text('DFC apre i canali ufficiali. Completa solo le richieste indispensabili sul sito. Nessun account è indicato come cancellato senza riscontro.'),
+                      const SizedBox(height: 12),
+                      if (_nextJob case final next?)
+                        FilledButton.icon(
+                          onPressed: _saving || _checkingMail ? null : () => _openJob(next),
+                          icon: const Icon(Icons.open_in_new),
+                          label: Text('Apri prossimo sito: ${_recipeForJob(next)!.name}'),
+                        ),
+                      if (_monitorTargets.isNotEmpty) ...[
+                        OutlinedButton.icon(
+                          onPressed: widget.monitorMail == null || _checkingMail || _saving ? null : _checkEmail,
+                          icon: const Icon(Icons.mail_outline),
+                          label: Text(_checkingMail ? 'Controllo Gmail in corso…' : 'Cerca risposte in Gmail'),
+                        ),
+                        if (widget.monitorMail == null) const Text('Il controllo Gmail è disponibile su Android.'),
+                        if (_mailReport case final report?)
+                          Card(child: Padding(padding: const EdgeInsets.all(12),
+                            child: Text('${report.checkedMessages} email pertinenti controllate · ${report.hints.length} possibili risposte. '
+                              '${report.partial ? "Controllo parziale. " : ""}Nessuna prova automatica di cancellazione.'))),
+                      ],
                       const SizedBox(height: 12),
                       Wrap(spacing: 8, children: [
                         for (final filter in {'all': 'Tutti', 'open': 'In corso', 'closed': 'Conclusi'}.entries)
@@ -355,8 +410,7 @@ class _ErasurePageState extends State<ErasurePage> {
                       for (final job in _jobs.where((j) => _filter == 'all' ||
                           (_filter == 'closed') == ErasureState.values.byName(j.state).terminal))
                         _jobCard(job),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(onPressed: _checkEmail, icon: const Icon(Icons.mail_outline), label: const Text('Controlla conferma email')),
+
                     ],
                   ],
                 ),
@@ -381,11 +435,9 @@ class _ErasurePageState extends State<ErasurePage> {
 
   Widget _jobCard(ErasureJob job) {
     final state = ErasureState.values.byName(job.state);
-    final matches = _recipes.where((recipe) => recipe.domain == job.domain && recipe.version == job.recipeVersion);
-    final matchingFindings = _findings.where((f) => f.primaryDomain.toLowerCase().trim() == job.domain);
-    final recipe = matches.isNotEmpty ? matches.first : job.recipeVersion == 0
-        ? ErasureRecipe.unlisted(job.domain, matchingFindings.isEmpty ? job.domain : matchingFindings.first.serviceName)
-        : null;
+    final recipe = _recipeForJob(job);
+    final hints = (_mailReport?.hints ?? const <ErasureMailHint>[]).where((hint) =>
+        serviceGroupKey(hint.domain) == serviceGroupKey(job.domain) && !hint.receivedAt.isBefore(job.consentAt)).toList();
     return Card(
       margin: const EdgeInsets.only(top: 12),
       child: Padding(
@@ -393,7 +445,10 @@ class _ErasurePageState extends State<ErasurePage> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(recipe?.name ?? job.domain, style: Theme.of(context).textTheme.titleMedium),
           Text(job.domain),
-          if (recipe != null && !recipe.hasOfficialGuide) const Text('Procedura ufficiale da verificare.'),
+          if (recipe != null && !recipe.hasOfficialGuide) const Text('Sito non verificato: nessuna richiesta inviata da DFC.'),
+          if (_opened.contains(job.id) && state == ErasureState.prepared) const Text('Pagina aperta — devi ancora completare la procedura sul sito.'),
+          for (final hint in hints)
+            Text('${hint.label} · ${hint.receivedAt.toLocal().toString().split(" ").first}. Verifica il mittente in Gmail.'),
           Chip(label: Text(state.label)),
           if (job.dueAt != null) Text('Promemoria indicativo: ${job.dueAt!.toLocal().toString().split(' ').first}. Non prova la cancellazione.'),
           if (isProtectedAccountDomain(job.domain)) const Text('Account protetto: procedura bloccata. Puoi conservare o rimuovere lo storico locale.'),
@@ -404,18 +459,35 @@ class _ErasurePageState extends State<ErasurePage> {
             if (recipe != null && !state.terminal && !isProtectedAccountDomain(job.domain)) ...[
               if (state != ErasureState.waitingProvider && state != ErasureState.privacyPending)
                 OutlinedButton(
-                  onPressed: () => recipe.hasOfficialGuide ? _guide(recipe) : _findPrivacyChannel(recipe),
+                  onPressed: () => recipe.hasOfficialGuide ? _openJob(job) : _findPrivacyChannel(recipe),
                   child: Text(recipe.hasOfficialGuide ? (recipe.action != null ? 'Apri procedura' : 'Apri guida') : 'Cerca canale ufficiale'),
                 ),
-              FilledButton(onPressed: () => _transition(job, recipe, state), child: const Text('Registra esito')),
+              FilledButton(onPressed: () => _transition(job, recipe, state), child: const Text('Aggiorna stato')),
+              if (state == ErasureState.prepared && recipe.privacyContact != null)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final uri = privacyComposerUri(recipe, verifiedEmail: widget.verifiedEmail?.call());
+                    if (uri == null) return;
+                    try {
+                      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+                        _message('Bozza aperta: controlla il destinatario e inviala tu. Nessuna richiesta inviata da DFC.');
+                      } else {
+                        _message('Client email non disponibile. Usa il modulo ufficiale.');
+                      }
+                    } catch (_) {
+                      _message('Client email non disponibile. Usa il modulo ufficiale.');
+                    }
+                  },
+                  icon: const Icon(Icons.mail_outline), label: const Text('Prepara richiesta privacy'),
+                ),
               if (state != ErasureState.waitingProvider)
                 TextButton(onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: privacyDraft(recipe)));
                   _message('Bozza copiata. Nessuna email inviata.');
-                }, child: const Text('Bozza GDPR')),
+                }, child: const Text('Copia richiesta privacy')),
             ],
             TextButton(onPressed: () => _history(job), child: const Text('Storico')),
-            TextButton(onPressed: () => _forget(job), child: const Text('Rimuovi dati locali')),
+            TextButton(onPressed: () => _forget(job), child: const Text('Rimuovi dalla coda')),
           ]),
         ]),
       ),

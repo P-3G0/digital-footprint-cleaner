@@ -80,7 +80,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final confirmButton = find.text('Conferma').first;
+    final confirmButton = find.text('È un mio account').first;
     await tester.ensureVisible(confirmButton);
     await tester.tap(confirmButton);
     await tester.pumpAndSettle();
@@ -92,7 +92,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Da verificare'), findsAtLeastNWidgets(2));
 
-    final dismissButton = find.text('Escludi').last;
+    final dismissButton = find.text('Non è mio / escludi').last;
     await tester.ensureVisible(dismissButton);
     await tester.tap(dismissButton);
     await tester.pumpAndSettle();
@@ -181,7 +181,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Spotify'), findsOneWidget);
-    final confirmButton = find.text('Conferma');
+    final confirmButton = find.text('È un mio account');
     await tester.ensureVisible(confirmButton);
     await tester.tap(confirmButton);
     await tester.pumpAndSettle();

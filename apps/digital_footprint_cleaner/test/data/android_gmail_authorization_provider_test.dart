@@ -274,4 +274,55 @@ void main() {
       ),
     );
   });
+
+  test('checks erasure replies from the verified mailbox without requesting send access', () async {
+    final date = DateTime.now().toUtc().subtract(const Duration(days: 1));
+    MethodCall? captured;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      captured = call;
+      return {
+        'authorizedEmail': 'owner@example.test',
+        'checkedMessages': 1,
+        'partial': false,
+        'hints': [
+          {'domain': 'spotify.com', 'signal': 'completion',
+           'receivedAtEpochMillis': date.add(const Duration(hours: 1)).millisecondsSinceEpoch},
+        ],
+      };
+    });
+    final result = await AndroidGmailAuthorizationProvider(channel: channel).checkErasureMail(
+      expectedEmail: 'owner@example.test', targets: {'spotify.com': date},
+    );
+    expect(captured?.method, 'scanGmailErasureSignals');
+    expect(captured?.arguments, {'expectedEmail': 'owner@example.test',
+      'targets': {'spotify.com': date.millisecondsSinceEpoch}});
+    expect(result!.hints.single.signal.name, 'completion');
+  });
+
+  test('rejects hints from another mailbox, unrelated domains and older messages', () async {
+    final date = DateTime.now().toUtc().subtract(const Duration(days: 1));
+    final provider = AndroidGmailAuthorizationProvider(channel: channel);
+    for (final item in [
+      {'authorizedEmail': 'other@example.test', 'domain': 'spotify.com', 'time': date.millisecondsSinceEpoch},
+      {'authorizedEmail': 'owner@example.test', 'domain': 'unknown.test', 'time': date.millisecondsSinceEpoch},
+      {'authorizedEmail': 'owner@example.test', 'domain': 'spotify.com', 'time': date.millisecondsSinceEpoch - 1},
+    ]) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async => {
+        'authorizedEmail': item['authorizedEmail'], 'checkedMessages': 1, 'partial': false,
+        'hints': [{'domain': item['domain'], 'signal': 'completion', 'receivedAtEpochMillis': item['time']}],
+      });
+      await expectLater(provider.checkErasureMail(expectedEmail: 'owner@example.test',
+        targets: {'spotify.com': date}), throwsA(isA<PlatformException>()));
+    }
+  });
+
+  test('erasure monitor cancellation is not a successful check', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => {'cancelled': true});
+    expect(await AndroidGmailAuthorizationProvider(channel: channel).checkErasureMail(
+      expectedEmail: 'owner@example.test', targets: {'spotify.com': DateTime.now()},
+    ), isNull);
+  });
 }

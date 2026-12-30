@@ -122,4 +122,15 @@ class GmailMessageSemanticAnalyzerTest {
         )
     }
 
+
+    @Test
+    fun erasureSubjectsNeverTurnIntoAccountDeletionProof() {
+        val reader = GmailSenderMetadataReader()
+        org.junit.Assert.assertEquals("confirmation", reader.erasureSubjectSignal("Confirm account deletion"))
+        org.junit.Assert.assertEquals("completion", reader.erasureSubjectSignal("Your account has been deleted"))
+        org.junit.Assert.assertEquals("cancellationUndo", reader.erasureSubjectSignal("Cancel your deletion request"))
+        org.junit.Assert.assertEquals("cancellationUndo", reader.erasureSubjectSignal("Your account has not been deleted"))
+        org.junit.Assert.assertNull(reader.erasureSubjectSignal("Your invoice is ready"))
+        org.junit.Assert.assertNull(reader.erasureSubjectSignal("Your support request was received"))
+    }
 }

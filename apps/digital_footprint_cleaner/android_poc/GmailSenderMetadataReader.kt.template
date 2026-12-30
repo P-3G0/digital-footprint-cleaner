@@ -203,6 +203,75 @@ internal class GmailSenderMetadataReader(
         return snapshot()
     }
 
+    /** Separate, bounded read-only check. No full-message requests, no links. */
+    fun scanErasureSignals(accessToken: String, targets: Map<String, Long>): Map<String, Any?> {
+        require(targets.isNotEmpty() && targets.size <= 40)
+        val query = "after:${targets.values.minOrNull()!! / 1000L - 1} -in:sent {" +
+            targets.keys.joinToString(" ") { "from:$it" } +
+            "} {subject:deletion subject:delete subject:deleted subject:erasure subject:closure subject:cancellazione subject:eliminazione subject:chiusura subject:cancellato subject:eliminato subject:richiesta subject:request}"
+        var checked = 0
+        var attempted = 0
+        var partial = false
+        var token: String? = null
+        val hints = mutableListOf<Map<String, Any?>>()
+        val seen = mutableSetOf<String>()
+        val seenPages = mutableSetOf<String>()
+        var pages = 0
+        do {
+            if (++pages > 10) { partial = true; break }
+            val params = linkedMapOf("q" to query, "maxResults" to minOf(50, 100 - attempted).toString(),
+                "includeSpamTrash" to "false")
+            if (token != null) params["pageToken"] = token
+            val page = getJson(URL("$MESSAGES_URL?${encodeQuery(params)}"), accessToken, "erasure_list")
+            val messages = page.optJSONArray("messages")
+            if (messages != null) for (index in 0 until messages.length()) {
+                if (attempted >= 100) { partial = true; break }
+                val id = messages.optJSONObject(index)?.optString("id") ?: continue
+                if (!Regex("[A-Za-z0-9_-]{1,128}").matches(id) || !seen.add(id)) {
+                    partial = true
+                    continue
+                }
+                attempted++
+                if (attempted > 1) Thread.sleep(BATCH_INTERVAL_MILLIS)
+                val metadata = try {
+                    getJson(URL("$MESSAGES_URL/$id?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=internalDate,payload(headers)"),
+                        accessToken, "erasure_metadata")
+                } catch (error: GmailMetadataRequestException) {
+                    if (error.httpStatus == 404) { partial = true; continue }
+                    throw error
+                }
+                checked++
+                val sender = extractSenderDomain(metadata) ?: continue
+                val date = metadata.optString("internalDate").toLongOrNull() ?: continue
+                val domain = targets.keys.filter { sender == it || sender.endsWith(".$it") }
+                    .maxByOrNull { it.length } ?: continue
+                if (date < targets.getValue(domain) || date > System.currentTimeMillis() + 300000L) continue
+                val headers = metadata.optJSONObject("payload")?.optJSONArray("headers") ?: continue
+                val subject = (0 until headers.length()).mapNotNull { headers.optJSONObject(it) }
+                    .firstOrNull { it.optString("name").equals("Subject", ignoreCase = true) }
+                    ?.optString("value")?.take(1000) ?: continue
+                val signal = erasureSubjectSignal(subject) ?: continue
+                hints.add(mapOf("domain" to domain, "signal" to signal, "receivedAtEpochMillis" to date))
+            }
+            val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+            if (next != null && !seenPages.add(next)) { partial = true; break }
+            token = next
+            if (token != null && attempted >= 100) partial = true
+        } while (token != null && attempted < 100)
+        return mapOf("checkedMessages" to checked, "partial" to partial, "hints" to hints)
+    }
+
+    internal fun erasureSubjectSignal(subject: String): String? {
+        val s = subject.lowercase(Locale.ROOT)
+        val deletion = Regex("delet|eras|clos|cancell|elimin|chius")
+        if (!deletion.containsMatchIn(s)) return null
+        if (Regex("cancel (your |the )?(deletion|request)|reactivat|riattiv|annulla|restore|not (been )?(deleted|closed)|non (è stato |sono stati )?(cancellat|eliminat|chius)").containsMatchIn(s)) return "cancellationUndo"
+        if (Regex("confirm.*(delet|eras|clos)|conferm.*(elimin|cancell|chius)").containsMatchIn(s)) return "confirmation"
+        if (Regex("(account|data).*(has been|have been|successfully).*(deleted|erased|closed)|account.*(eliminato|cancellato|chiuso)").containsMatchIn(s)) return "completion"
+        if (Regex("(request|richiesta).*(received|submitted|ricevuta|inoltrata)").containsMatchIn(s)) return "received"
+        return null
+    }
+
     private fun getMetadataBatch(ids: List<String>, accessToken: String): List<JSONObject> {
         val results = mutableListOf<JSONObject>()
         // Deliberately serialize small batches (one HTTP request in flight).

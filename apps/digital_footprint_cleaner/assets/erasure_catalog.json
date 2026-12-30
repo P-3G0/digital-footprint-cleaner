@@ -301,5 +301,22 @@
     "version": 1,
     "reviewed": "2026-12-28",
     "apiNote": "https://docs.github.com/en/rest/users/users"
+  },
+  {
+    "domain": "experteer.it",
+    "name": "Experteer",
+    "guide": "https://www.experteer.it/terms/privacy_policy",
+    "source": "https://www.experteer.it/terms/privacy_policy",
+    "action": "https://www.experteer.it/docs/contact",
+    "procedure": "Modulo ufficiale: indica i dati dell’account e richiedi l’eliminazione, non la sola disdetta Premium. In alternativa usa il contatto privacy ufficiale e verifica la risposta.",
+    "policy": "unverified",
+    "mode": "assisted",
+    "highImpact": true,
+    "emailConfirmation": false,
+    "waitDays": null,
+    "version": 1,
+    "reviewed": "2026-12-30",
+    "privacyContact": "privacy@experteer.it",
+    "apiNote": "Nessuna API consumer autorizzata individuata."
   }
 ]

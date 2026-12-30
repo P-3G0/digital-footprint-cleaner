@@ -102,7 +102,7 @@ class ErasureRepository {
         }
         final domain = stored.primaryDomain.toLowerCase().trim();
         if (!queued.add(serviceGroupKey(domain))) continue;
-        final recipe = catalogByDomain[domain] ?? ErasureRecipe.unlisted(domain, stored.serviceName);
+        final recipe = catalogByDomain[serviceGroupKey(domain)] ?? catalogByDomain[domain] ?? ErasureRecipe.unlisted(domain, stored.serviceName);
         final id = await _prepareInTransaction(recipe, normalizeAccountLabel('servizio ${stored.id}'));
         ids.add(id);
       }
