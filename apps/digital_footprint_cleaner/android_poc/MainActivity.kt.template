@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
     private var activeCancellationSignal: CancellationSignal? = null
     private var pendingGmailAuthorizationResult: MethodChannel.Result? = null
     private var gmailAuthorizationInProgress = false
+    @Volatile private var gmailScanPauseRequested = false
     private var gmailScanProgressSink: EventChannel.EventSink? = null
     private val gmailProfileExecutor = Executors.newSingleThreadExecutor()
 
@@ -64,6 +65,10 @@ class MainActivity : FlutterActivity() {
                 "clearCredentialState" -> clearCredentialState(result)
                 "authorizeGmailReadOnly" -> authorizeGmailReadOnly(call, result)
                 "scanGmailSenderMetadata" -> scanGmailSenderMetadata(call, result)
+                "pauseGmailScan" -> {
+                    if (pendingGmailScan) gmailScanPauseRequested = true
+                    result.success(null)
+                }
                 "revokeGoogleAccess" -> revokeGoogleAccess(call, result)
                 else -> result.notImplemented()
             }
@@ -456,6 +461,7 @@ class MainActivity : FlutterActivity() {
         gmailAuthorizationInProgress = true
         pendingGmailAuthorizationResult = result
         pendingGmailExpectedEmail = expectedEmail
+        gmailScanPauseRequested = false
         pendingGmailScan = true
         pendingGmailScanMaxMessages = maxMessages
         pendingGmailScanLookbackDays = lookbackDays
@@ -635,6 +641,7 @@ class MainActivity : FlutterActivity() {
                                     lookbackDays = lookbackDays,
                                     beforeEpochSeconds = before,
                                     resumePageToken = resumeToken,
+                                    shouldPause = { gmailScanPauseRequested },
                                     onProgress = { scanned, estimatedTotal, distinctDomains ->
                                         runOnUiThread {
                                             gmailScanProgressSink?.success(
@@ -841,6 +848,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        gmailScanPauseRequested = true
         activeCancellationSignal?.cancel()
         activeCancellationSignal = null
         super.onDestroy()

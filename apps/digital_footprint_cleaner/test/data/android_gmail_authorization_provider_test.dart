@@ -12,6 +12,15 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  test('pause uses a dedicated native command without credentials', () async {
+    MethodCall? captured;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async { captured = call; return null; });
+    await AndroidGmailAuthorizationProvider(channel: channel).requestScanPause();
+    expect(captured?.method, 'pauseGmailScan');
+    expect(captured?.arguments, isNull);
+  });
+
   test('returns null when the user cancels the Gmail scan consent flow', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async => <String, Object?>{

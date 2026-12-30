@@ -119,6 +119,10 @@ class AndroidGmailAuthorizationProvider {
   final MethodChannel _channel;
   final EventChannel _progressChannel;
 
+  /// The native scan completes its current Gmail page before returning a
+  /// continuation. There is no interruption of local database transactions.
+  Future<void> requestScanPause() => _channel.invokeMethod<void>('pauseGmailScan');
+
   Future<void> revokeAccess({required String email}) async {
     final account = email.trim();
     if (account.isEmpty || !account.contains('@')) {

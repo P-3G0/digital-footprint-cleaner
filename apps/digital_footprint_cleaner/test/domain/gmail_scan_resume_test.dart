@@ -44,6 +44,33 @@ GmailSenderScanBatch batch(int count, String domain, {String? token, bool interr
     ], truncated: token != null || interrupted, interrupted: interrupted,
     pageBoundary: !interrupted, nextPageToken: token);
 
+
+class ScriptedResumableScanner implements ResumableGmailScanner {
+  ScriptedResumableScanner(this.results, {this.onCall});
+  final List<GmailSenderScanBatch?> results;
+  final void Function(int call)? onCall;
+  final receivedTokens = <String?>[];
+  final receivedCutoffs = <int?>[];
+
+  @override
+  Future<GmailSenderScanBatch?> scanSenderDomains({
+    required String expectedEmail, required int maxMessages, required int lookbackDays,
+    GmailScanProgressCallback? onProgress, int? beforeEpochSeconds, String? resumePageToken,
+  }) async {
+    receivedTokens.add(resumePageToken);
+    receivedCutoffs.add(beforeEpochSeconds);
+    final index = receivedTokens.length - 1;
+    if (index >= results.length) throw StateError('Unexpected repeated scan');
+    onCall?.call(index);
+    final result = results[index];
+    if (result != null) {
+      onProgress?.call(GmailScanProgress(scannedMessageCount: result.scannedMessageCount,
+        distinctDomainCount: result.senderDomains.length, estimatedMessageCount: 500));
+    }
+    return result;
+  }
+}
+
 void main() {
   const email = 'owner@example.test';
   const classifier = AccountClassifier(catalog: []);
@@ -112,4 +139,110 @@ void main() {
     expect(scanner.token, isNull);
     expect(store.values[email]!.nextPageToken, 'first-mailbox');
   });
+
+  test('continuous scan processes 1200 messages with no repeated consent action', () async {
+    final store = FakePositionStore();
+    final repository = InMemoryAccountFindingRepository([]);
+    final scanner = ScriptedResumableScanner([
+      batch(500, 'first.example', token: 'page-2'),
+      batch(500, 'second.example', token: 'page-3'),
+      batch(200, 'third.example'),
+    ]);
+    final coordinator = GmailScanCoordinator(scanner: scanner, classifier: classifier,
+      repository: repository, positionStore: store);
+    final progress = <GmailScanProgress>[];
+    final result = (await coordinator.scanAll(verifiedEmail: email, control: GmailScanRunControl(),
+      interLotDelay: Duration.zero, onProgress: progress.add))!;
+    expect(result.scannedMessageCount, 1200);
+    expect(result.newFindingsCount, 3);
+    expect(result.completedLots, 3);
+    expect(result.truncated, isFalse);
+    expect(result.paused, isFalse);
+    expect(scanner.receivedTokens, [null, 'page-2', 'page-3']);
+    expect(scanner.receivedCutoffs.toSet(), hasLength(1));
+    expect(progress.map((p) => p.lotNumber).toSet(), {1, 2, 3});
+    expect(progress.every((p) => p.estimatedMessageCount == null), isTrue);
+    expect(await repository.getAll(), hasLength(3));
+    expect(store.values, isEmpty);
+  });
+
+  test('pause at a completed page persists the cursor and later resumes without restarting', () async {
+    final store = FakePositionStore();
+    final repository = InMemoryAccountFindingRepository([]);
+    final control = GmailScanRunControl();
+    final scanner = ScriptedResumableScanner([
+      batch(100, 'first.example', token: 'after-page'),
+    ], onCall: (_) => control.requestPause());
+    final coordinator = GmailScanCoordinator(scanner: scanner, classifier: classifier,
+      repository: repository, positionStore: store);
+    final paused = (await coordinator.scanAll(verifiedEmail: email, control: control,
+      interLotDelay: Duration.zero))!;
+    expect(paused.paused, isTrue);
+    expect(paused.scannedMessageCount, 100);
+    expect(scanner.receivedTokens, [null]);
+    expect(store.values[email]!.processed, 100);
+    final next = ScriptedResumableScanner([batch(500, 'second.example', token: 'final-page'),
+      batch(50, 'third.example')]);
+    final resumed = (await GmailScanCoordinator(scanner: next, classifier: classifier,
+      repository: repository, positionStore: store).scanAll(verifiedEmail: email,
+      control: GmailScanRunControl(), interLotDelay: Duration.zero))!;
+    expect(next.receivedTokens, ['after-page', 'final-page']);
+    expect(resumed.scannedMessageCount, 650);
+    expect(await repository.getAll(), hasLength(3));
+  });
+
+  test('interrupted lot stops automatic continuation without advancing past committed page', () async {
+    final store = FakePositionStore();
+    final scanner = ScriptedResumableScanner([
+      batch(500, 'first.example', token: 'next-page'),
+      batch(50, 'partial.example', interrupted: true),
+    ]);
+    final result = (await GmailScanCoordinator(scanner: scanner, classifier: classifier,
+      repository: InMemoryAccountFindingRepository([]), positionStore: store)
+      .scanAll(verifiedEmail: email, control: GmailScanRunControl(), interLotDelay: Duration.zero))!;
+    expect(result.interrupted, isTrue);
+    expect(result.scannedMessageCount, 550);
+    expect(store.values[email]!.processed, 500);
+    expect(scanner.receivedTokens, [null, 'next-page']);
+  });
+
+  test('cancelled later consent keeps the previous results and position', () async {
+    final store = FakePositionStore();
+    final scanner = ScriptedResumableScanner([batch(500, 'first.example', token: 'next-page'), null]);
+    final result = (await GmailScanCoordinator(scanner: scanner, classifier: classifier,
+      repository: InMemoryAccountFindingRepository([]), positionStore: store)
+      .scanAll(verifiedEmail: email, control: GmailScanRunControl(), interLotDelay: Duration.zero))!;
+    expect(result.authorizationCancelled, isTrue);
+    expect(result.truncated, isTrue);
+    expect(result.scannedMessageCount, 500);
+    expect(result.completedLots, 1);
+    expect(store.values[email]!.nextPageToken, 'next-page');
+  });
+
+  test('does not spin if the continuation has no message progress', () async {
+    final store = FakePositionStore();
+    final scanner = ScriptedResumableScanner([const GmailSenderScanBatch(
+      scannedMessageCount: 0, senderDomains: [], truncated: true,
+      pageBoundary: true, nextPageToken: 'empty-page')]);
+    final coordinator = GmailScanCoordinator(scanner: scanner, classifier: classifier,
+      repository: InMemoryAccountFindingRepository([]), positionStore: store);
+    await expectLater(coordinator.scanAll(verifiedEmail: email, control: GmailScanRunControl(),
+      interLotDelay: Duration.zero), throwsStateError);
+    expect(scanner.receivedTokens, [null]);
+  });
+
+  test('pause during inter-lot delay does not start another Gmail request', () async {
+    final control = GmailScanRunControl();
+    final scanner = ScriptedResumableScanner([batch(500, 'first.example', token: 'next-page')]);
+    final coordinator = GmailScanCoordinator(scanner: scanner, classifier: classifier,
+      repository: InMemoryAccountFindingRepository([]), positionStore: FakePositionStore());
+    final future = coordinator.scanAll(verifiedEmail: email, control: control,
+      interLotDelay: const Duration(milliseconds: 50));
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    control.requestPause();
+    final result = (await future)!;
+    expect(result.paused, isTrue);
+    expect(scanner.receivedTokens, [null]);
+  });
+
 }

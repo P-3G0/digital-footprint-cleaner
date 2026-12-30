@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:digital_footprint_cleaner/domain/gmail_scan_coordinator.dart';
 import 'dart:ui' show Size;
 import 'package:digital_footprint_cleaner/main.dart';
@@ -344,6 +345,63 @@ void main() {
       find.textContaining('Il consenso eventualmente concesso a Google non è stato revocato.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('pause is available only during scan and changes to resume after saving',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final identity = VerifiedMailboxIdentity.fromValidatedProviderClaims(
+      requestedEmail: 'owner@example.com', provider: 'google',
+      subject: 'verified-subject', providerEmail: 'owner@example.com',
+      providerEmailVerified: true,
+    );
+    final response = Completer<GmailScanResult?>();
+    var pauseCalls = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ScanPage(
+      onVerify: (_) async => identity,
+      onAuthorizeGmail: (_) async => const GmailAuthorizationGrant(
+        email: 'owner@example.com', grantedScopes: [gmailReadOnlyScope],
+      ),
+      onScanGmail: (_, progress) {
+        progress?.call(const GmailScanProgress(scannedMessageCount: 100,
+          distinctDomainCount: 2, lotNumber: 1));
+        return response.future;
+      },
+      onPauseScan: () async {
+        pauseCalls++;
+        response.complete(const GmailScanResult(scannedMessageCount: 100,
+          matchedFindings: [], newFindingsCount: 2, truncated: true, paused: true));
+      },
+    ))));
+    await tester.enterText(find.byKey(const Key('google-mailbox-email-field')), 'owner@example.com');
+    final verify = find.byKey(const Key('google-identity-verify-button'));
+    await tester.ensureVisible(verify);
+    await tester.tap(verify);
+    await tester.pumpAndSettle();
+    final authorize = find.byKey(const Key('gmail-readonly-authorize-button'));
+    await tester.ensureVisible(authorize);
+    await tester.tap(authorize);
+    await tester.pumpAndSettle();
+    final pause = find.byKey(const Key('gmail-pause-scan-button'));
+    expect(pause, findsNothing);
+    final scan = find.byKey(const Key('gmail-sender-scan-button'));
+    await tester.ensureVisible(scan);
+    await tester.tap(scan);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Avvia scansione'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.ensureVisible(pause);
+    expect(pause, findsOneWidget);
+    await tester.tap(pause);
+    await tester.pumpAndSettle();
+    expect(pauseCalls, 1);
+    expect(pause, findsNothing);
+    expect(find.text('Riprendi scansione Gmail'), findsOneWidget);
+    expect(find.textContaining('Scansione in pausa: 100'), findsOneWidget);
   });
 
   testWidgets('shows a safe diagnostic code for Google platform failures',

@@ -15,6 +15,7 @@ class GmailScanProgress {
     this.checkpoint,
     this.savedFindingCount,
     this.checkpointSaved = false,
+    this.lotNumber,
   });
 
   final int scannedMessageCount;
@@ -24,6 +25,8 @@ class GmailScanProgress {
   final GmailSenderScanBatch? checkpoint;
   final int? savedFindingCount;
   final bool checkpointSaved;
+  /// The current lot of a continuous run; null for an individual lot.
+  final int? lotNumber;
 }
 
 typedef GmailScanProgressCallback = void Function(GmailScanProgress progress);
@@ -132,6 +135,14 @@ abstract interface class GmailScanPositionStore {
   Future<void> clear(String verifiedEmail);
 }
 
+/// One explicitly started run. Pause is cooperative, not a forced cancellation
+/// of database writes or an in-flight Gmail request.
+class GmailScanRunControl {
+  bool _pauseRequested = false;
+  bool get pauseRequested => _pauseRequested;
+  void requestPause() => _pauseRequested = true;
+}
+
 class GmailScanResult {
   const GmailScanResult({
     required this.scannedMessageCount,
@@ -139,8 +150,14 @@ class GmailScanResult {
     required this.newFindingsCount,
     required this.truncated,
     this.interrupted = false,
+    this.paused = false,
+    this.authorizationCancelled = false,
+    this.completedLots = 1,
   });
 
+  final bool paused;
+  final bool authorizationCancelled;
+  final int completedLots;
   final int scannedMessageCount;
 
   /// Includes catalog matches and explicitly labelled unclassified domains.
@@ -211,6 +228,79 @@ class GmailScanCoordinator {
 
   Future<void> resetPosition(String verifiedEmail) async {
     await _positionStore?.clear(verifiedEmail.trim());
+  }
+
+  /// Continue bounded native lots until the fixed mailbox snapshot is complete,
+  /// the user requests a pause, authorization is cancelled or a failure occurs.
+  /// Only a persisted continuation may start another lot. No parallel Gmail
+  /// requests are added and the native quota/backoff policy remains unchanged.
+  Future<GmailScanResult?> scanAll({
+    required String verifiedEmail,
+    required GmailScanRunControl control,
+    GmailScanProgressCallback? onProgress,
+    Duration interLotDelay = const Duration(seconds: 1),
+  }) async {
+    final email = verifiedEmail.trim();
+    final store = _positionStore;
+    if (_scanner is! ResumableGmailScanner || store == null) {
+      if (control.pauseRequested) return null;
+      return scan(verifiedEmail: email, onProgress: onProgress);
+    }
+    if (!_isValidEmailShape(email)) throw ArgumentError('A verified mailbox is required.');
+    GmailScanResult? last;
+    var lots = 0;
+    var added = 0;
+    final seenCursors = <String>{};
+    final initial = await store.read(email);
+    if (initial?.nextPageToken != null) seenCursors.add(initial!.nextPageToken!);
+    var previousCount = initial?.processed ?? 0;
+
+    GmailScanResult summary(GmailScanResult result, {bool paused = false,
+        bool cancelled = false}) => GmailScanResult(
+      scannedMessageCount: result.scannedMessageCount,
+      matchedFindings: result.matchedFindings,
+      newFindingsCount: added,
+      truncated: result.truncated,
+      interrupted: result.interrupted,
+      paused: paused,
+      authorizationCancelled: cancelled,
+      completedLots: lots,
+    );
+
+    while (!control.pauseRequested) {
+      final result = await scan(
+        verifiedEmail: email,
+        onProgress: (progress) => onProgress?.call(GmailScanProgress(
+          scannedMessageCount: progress.scannedMessageCount,
+          // The native estimate only covers one bounded lot, not the mailbox.
+          estimatedMessageCount: null,
+          distinctDomainCount: progress.distinctDomainCount,
+          phase: progress.phase,
+          checkpointSaved: progress.checkpointSaved,
+          savedFindingCount: progress.savedFindingCount,
+          lotNumber: lots + 1,
+        )),
+      );
+      if (result == null) {
+        return last == null ? null : summary(last, cancelled: true);
+      }
+      last = result;
+      lots++;
+      added += result.newFindingsCount;
+      if (result.interrupted || !result.truncated) return summary(result);
+      if (control.pauseRequested) return summary(result, paused: true);
+      final next = await store.read(email);
+      final token = next?.nextPageToken;
+      if (next == null || token == null || next.processed != result.scannedMessageCount ||
+          next.processed <= previousCount || !seenCursors.add(token)) {
+        // Do not spin forever, restart the snapshot, or skip a failed checkpoint.
+        // The user can retry after inspecting the saved results.
+        throw StateError('The Gmail continuation did not advance safely.');
+      }
+      previousCount = next.processed;
+      if (interLotDelay > Duration.zero) await Future<void>.delayed(interLotDelay);
+    }
+    return last == null ? null : summary(last, paused: true);
   }
 
   Future<GmailScanResult?> scan({

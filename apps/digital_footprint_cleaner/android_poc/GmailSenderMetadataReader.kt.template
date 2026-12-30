@@ -50,6 +50,7 @@ internal class GmailSenderMetadataReader(
         nowEpochMillis: Long = System.currentTimeMillis(),
         beforeEpochSeconds: Long? = null,
         resumePageToken: String? = null,
+        shouldPause: () -> Boolean = { false },
         onProgress: (Int, Int?, Int) -> Unit = { _, _, _ -> },
         onCheckpoint: (ScanBatch, Int?) -> Unit = { _, _ -> },
     ): ScanBatch {
@@ -112,6 +113,7 @@ internal class GmailSenderMetadataReader(
                     pageToken = next
                     hasMore = true
                     atPageBoundary = true
+                    if (shouldPause()) break
                     continue
                 }
                 if (next != null) throw GmailMetadataRequestException("list", null)
@@ -186,7 +188,7 @@ internal class GmailSenderMetadataReader(
             hasMore = pageToken != null
             atPageBoundary = true
             onCheckpoint(snapshot(), estimatedTotal)
-            if (pageToken == null) break
+            if (pageToken == null || shouldPause()) break
         }
         } catch (error: GmailMetadataRequestException) {
             val status = error.httpStatus
