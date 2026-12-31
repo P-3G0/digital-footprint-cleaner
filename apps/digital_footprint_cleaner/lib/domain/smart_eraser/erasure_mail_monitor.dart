@@ -48,10 +48,13 @@ Map<String, DateTime> buildMonitorTargets({
     if (job.state.terminal || !validMonitorDomain(job.domain) ||
         !catalog.any((recipe) => recipe.domain == job.domain &&
             recipe.version == job.version && recipe.hasOfficialGuide)) continue;
+    // Drift may return local DateTime instances even for UTC timestamps.
+    // Normalize once at the monitor boundary without changing the instant.
+    final consentAt = job.consentAt.toUtc();
     final aliases = {...?catalogServiceFor(job.domain)?.domains, job.domain};
     for (final alias in aliases.where(validMonitorDomain)) {
       final previous = targets[alias];
-      if (previous == null || job.consentAt.isBefore(previous)) targets[alias] = job.consentAt;
+      if (previous == null || consentAt.isBefore(previous)) targets[alias] = consentAt;
     }
   }
   return targets;

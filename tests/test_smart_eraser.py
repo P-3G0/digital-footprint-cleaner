@@ -18,7 +18,9 @@ class SmartEraserTests(unittest.TestCase):
 
     def test_catalog_and_all_automation_denied(self):
         catalog = load_catalog()
-        self.assertEqual(len(catalog), 20)
+        self.assertEqual(len(catalog), 21)
+        self.assertIn("experteer.it", catalog)
+        self.assertEqual(catalog["experteer.it"]["privacyContact"], "privacy@experteer.it")
         self.assertEqual(sum(r["policy"] == "prohibited" for r in catalog.values()), 3)
         for recipe in catalog.values():
             with self.assertRaises(PermissionError):

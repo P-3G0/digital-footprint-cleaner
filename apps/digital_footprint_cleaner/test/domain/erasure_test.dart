@@ -48,6 +48,18 @@ void main() {
     expect(validMonitorDomain('spotify.com OR from:attacker.test'), isFalse);
   });
 
+  test('monitor normalizes database timestamps and keeps earliest consent per alias', () async {
+    final catalog = await loadErasureCatalog();
+    final earlier = DateTime.utc(2026, 12, 30, 10);
+    final later = earlier.add(const Duration(hours: 2));
+    final targets = buildMonitorTargets(catalog: catalog, jobs: [
+      (domain: 'spotify.com', version: 1, consentAt: later, state: ErasureState.prepared),
+      (domain: 'spotify.com', version: 1, consentAt: earlier.toLocal(), state: ErasureState.prepared),
+    ]);
+    expect(targets, {'spotify.com': earlier});
+    expect(targets['spotify.com']!.isUtc, isTrue);
+  });
+
   test('Experteer official privacy composer prepares but does not send', () async {
     final recipe = (await loadErasureCatalog()).firstWhere((r) => r.domain == 'experteer.it');
     final uri = privacyComposerUri(recipe, verifiedEmail: 'owner@example.test')!;
