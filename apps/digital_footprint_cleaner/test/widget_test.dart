@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:digital_footprint_cleaner/domain/gmail_scan_coordinator.dart';
 import 'dart:ui' show Size;
 import 'package:digital_footprint_cleaner/main.dart';
+import 'package:digital_footprint_cleaner/data/erasure_repository.dart';
+import 'package:digital_footprint_cleaner/domain/smart_eraser/erasure.dart';
 import 'package:digital_footprint_cleaner/presentation/smart_eraser/erasure_page.dart';
 import 'package:digital_footprint_cleaner/data/android_gmail_authorization_provider.dart';
 import 'package:digital_footprint_cleaner/data/account_finding_repository.dart';
@@ -27,7 +29,7 @@ void main() {
     await _enterApp(tester, createDemoAccountFindingRepository());
 
     expect(find.text('Panoramica'), findsNWidgets(2));
-    expect(find.text('Account probabili'), findsOneWidget);
+    expect(find.text('Da decidere'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('I miei servizi'),
       300,
@@ -57,82 +59,44 @@ void main() {
     expect(tester.element(field), same(original));
   });
 
-  testWidgets('allows reviewing and changing account finding decisions',
-      (WidgetTester tester) async {
-    await _enterApp(tester, createDemoAccountFindingRepository());
-
+  testWidgets('allows reviewing and changing service decisions', (tester) async {
+    tester.view.physicalSize = const Size(540, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repo = createDemoAccountFindingRepository();
+    await _enterApp(tester, repo);
     await tester.tap(find.text('Account').last);
     await tester.pumpAndSettle();
-
     expect(find.text('Servizi individuati'), findsOneWidget);
-    expect(find.text('Spotify'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Dropbox'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
+    final keep = find.byKey(const Key('service-spotify.com-kept'));
+    await tester.ensureVisible(keep);
+    await tester.tap(keep);
     await tester.pumpAndSettle();
-    expect(find.text('Dropbox'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Spotify'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect((await repo.getAll()).firstWhere((f) => f.primaryDomain == 'spotify.com').status, FindingStatus.kept);
+    final undo = find.descendant(of: find.byKey(const Key('decision-spotify.com')),
+      matching: find.text('Annulla decisione'));
+    await tester.ensureVisible(undo);
+    await tester.tap(undo);
     await tester.pumpAndSettle();
-
-    final confirmButton = find.text('È un mio account').first;
-    await tester.ensureVisible(confirmButton);
-    await tester.tap(confirmButton);
+    expect((await repo.getAll()).firstWhere((f) => f.primaryDomain == 'spotify.com').status, FindingStatus.needsReview);
+    final exclude = find.byKey(const Key('service-dropbox.com-notMine'));
+    await tester.ensureVisible(exclude);
+    await tester.tap(exclude);
     await tester.pumpAndSettle();
-    expect(find.text('Confermato'), findsOneWidget);
-
-    final undoButton = find.text('Annulla decisione').first;
-    await tester.ensureVisible(undoButton);
-    await tester.tap(undoButton);
+    final review = find.widgetWithText(ChoiceChip, 'Da decidere');
+    await tester.ensureVisible(review);
+    await tester.tap(review);
     await tester.pumpAndSettle();
-    expect(find.text('Da verificare'), findsAtLeastNWidgets(2));
-
-    final dismissButton = find.text('Non è mio / escludi').last;
-    await tester.ensureVisible(dismissButton);
-    await tester.tap(dismissButton);
-    await tester.pumpAndSettle();
-    expect(find.text('Escluso'), findsOneWidget);
-
-    // Torna in cima prima di cambiare filtro: i chip appartengono
-    // all'intestazione della lista e non vanno cercati tramite scroll
-    // quando la vista è già filtrata su un singolo risultato.
-    await tester.drag(
-      find.byType(Scrollable).first,
-      const Offset(0, 1200),
-    );
-    await tester.pumpAndSettle();
-
-    final reviewFilter =
-        find.widgetWithText(ChoiceChip, 'Da verificare');
-    await tester.tap(reviewFilter);
-    await tester.pumpAndSettle();
-    expect(tester.widget<ChoiceChip>(reviewFilter).selected, isTrue);
     expect(find.text('Spotify'), findsOneWidget);
     expect(find.text('Dropbox'), findsNothing);
-
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Esclusi'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Non miei'));
     await tester.pumpAndSettle();
     expect(find.text('Dropbox'), findsOneWidget);
     expect(find.text('Spotify'), findsNothing);
-
-    await tester.ensureVisible(
-      find.byKey(const Key('account-search-field')),
-    );
+    await tester.enterText(find.byKey(const Key('account-search-field')), 'dominio-che-non-esiste.test');
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('account-search-field')),
-      'dominio-che-non-esiste.test',
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Nessun servizio corrisponde ai filtri selezionati.'),
-      findsOneWidget,
-    );
+    expect(find.text('Nessun servizio corrisponde ai filtri selezionati.'), findsOneWidget);
   });
 
   testWidgets('reviews findings through the persistent Drift repository',
@@ -181,14 +145,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Spotify'), findsOneWidget);
-    final confirmButton = find.text('È un mio account');
+    final confirmButton = find.text('Mantieni');
     await tester.ensureVisible(confirmButton);
     await tester.tap(confirmButton);
     await tester.pumpAndSettle();
 
     final storedFindings = await repository.getAll();
     expect(storedFindings, hasLength(1));
-    expect(storedFindings.single.status, FindingStatus.confirmed);
+    expect(storedFindings.single.status, FindingStatus.kept);
     expect(storedFindings.single.evidence, hasLength(1));
   });
 
@@ -426,5 +390,50 @@ void main() {
 
     expect(find.textContaining('codice: no_credential'), findsOneWidget);
     expect(find.textContaining('Sensitive provider details'), findsNothing);
+  });
+  testWidgets('Smart Eraser uses only explicit decisions; no second selection', (tester) async {
+    tester.view.physicalSize = const Size(540, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = DriftAccountFindingRepository(db);
+    final erasure = ErasureRepository(db);
+    for (final (name, status) in [
+      ('Erase me', FindingStatus.eraseRequested),
+      ('Keep me', FindingStatus.kept),
+      ('Not mine', FindingStatus.notMine),
+      ('Old confirmation', FindingStatus.confirmed),
+      ('Review me', FindingStatus.needsReview),
+    ]) {
+      await repo.add(AccountFinding(serviceName: name,
+        primaryDomain: '${name.toLowerCase().replaceAll(" ", "-")}.example',
+        category: 'Test', confidence: 0.9, status: status, evidence: const []));
+    }
+    await erasure.prepare(ErasureRecipe.unlisted('keep-me.example', 'Keep me'), 'old',
+      ownershipConfirmed: true, impactAcknowledged: true);
+    await tester.pumpWidget(MaterialApp(home: ErasurePage(repository: erasure)));
+    await tester.pumpAndSettle();
+    expect(find.text('Erase me'), findsOneWidget);
+    for (final name in ['Keep me', 'Not mine', 'Old confirmation', 'Review me']) {
+      expect(find.text(name), findsNothing);
+    }
+    expect(find.text('Seleziona tutti'), findsNothing);
+    expect(find.text('Avvia eliminazione (1)'), findsOneWidget);
+    await tester.tap(find.text('Avvia eliminazione (1)'));
+    await tester.pumpAndSettle();
+    expect((await erasure.list()), hasLength(1));
+    await tester.tap(find.text('Annulla'));
+    await tester.pumpAndSettle();
+    expect((await erasure.list()), hasLength(1));
+    await tester.tap(find.text('Avvia eliminazione (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Conferma e avvia'));
+    await tester.pumpAndSettle();
+    expect(await erasure.list(), hasLength(2));
+    expect(find.textContaining('Procedura sospesa'), findsOneWidget);
+    expect(find.text('Cerca canale ufficiale'), findsOneWidget);
+    expect(find.text('Aggiorna stato'), findsOneWidget);
   });
 }

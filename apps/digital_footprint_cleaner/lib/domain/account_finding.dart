@@ -4,6 +4,11 @@ enum FindingStatus {
   dismissed,
   // Unrecognized historical state: never eligible for erasure until reviewed.
   legacyReview,
+  // Explicit service decisions introduced in 0.4.3. Never interpret old
+  // confirmed/dismissed values as consent to delete.
+  kept,
+  eraseRequested,
+  notMine,
 }
 
 enum EvidenceType {

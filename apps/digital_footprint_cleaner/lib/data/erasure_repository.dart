@@ -78,28 +78,26 @@ class ErasureRepository {
     return database.transaction(() async {
       final current = await database.select(database.accountFindings).get();
       final byId = {for (final finding in current) finding.id: finding};
-      // Trust only persisted evidence, not data supplied by a caller/UI.
-      final evidence = await database.select(database.accountEvidenceEntries).get();
-      final strongIds = evidence.where((item) =>
-          item.type == EvidenceType.messagePattern &&
-          (item.semanticCategory == MessageSemanticCategory.accountLifecycle ||
-              item.semanticCategory == MessageSemanticCategory.accountSecurity))
-          .map((item) => item.findingId).toSet();
+      // Trust only persisted decisions for the complete service group. A
+      // recognized account or evidence is not deletion authorization.
+      final statusesByGroup = <String, List<FindingStatus>>{};
+      for (final row in current) {
+        statusesByGroup.putIfAbsent(serviceGroupKey(row.primaryDomain), () => []).add(row.status);
+      }
       final existing = await list();
       final queued = existing.map((job) => serviceGroupKey(job.domain)).toSet();
       final catalogByDomain = {for (final recipe in catalog) recipe.domain: recipe};
       final ids = <int>[];
       for (final item in selected) {
         final stored = byId[item.id];
-        if (stored == null || stored.status == FindingStatus.dismissed || stored.status == FindingStatus.legacyReview ||
+        if (stored == null ||
             stored.primaryDomain != item.primaryDomain || stored.serviceName != item.serviceName) {
           throw StateError('Un servizio selezionato non è più disponibile.');
         }
-        if (isProtectedAccountDomain(stored.primaryDomain) ||
-            hasAnomalousRepeatedHost(stored.primaryDomain) ||
-            (stored.status != FindingStatus.confirmed &&
-                (!strongIds.contains(stored.id) || stored.category.startsWith('Infrastruttura email')))) {
-          throw StateError('Conferma prima gli account privi di evidenza di registrazione.');
+        final key = serviceGroupKey(stored.primaryDomain);
+        if (serviceDecisionForStatuses(key, statusesByGroup[key]!) != ServiceDecision.erase ||
+            isProtectedAccountDomain(stored.primaryDomain) || hasAnomalousRepeatedHost(stored.primaryDomain)) {
+          throw StateError('Seleziona Elimina nella lista dei servizi prima di avviare la procedura.');
         }
         final domain = stored.primaryDomain.toLowerCase().trim();
         if (!queued.add(serviceGroupKey(domain))) continue;
@@ -109,6 +107,17 @@ class ErasureRepository {
       }
       return ids;
     });
+  }
+
+  /// Revalidate the latest explicit intent before opening external channels.
+  /// Legacy jobs remain in history but are not an authorization to act.
+  Future<bool> hasCurrentErasureDecision(String domain) async {
+    final key = serviceGroupKey(domain);
+    if (isProtectedAccountDomain(key) || hasAnomalousRepeatedHost(key)) return false;
+    final rows = await database.select(database.accountFindings).get();
+    final statuses = rows.where((row) => serviceGroupKey(row.primaryDomain) == key)
+        .map((row) => row.status);
+    return serviceDecisionForStatuses(key, statuses) == ServiceDecision.erase;
   }
 
   Future<void> transition(

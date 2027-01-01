@@ -93,13 +93,13 @@ void main() {
           primaryDomain: 'batch-${name.toLowerCase()}.example',
           category: 'Integration test',
           confidence: 0.9,
-          status: FindingStatus.confirmed,
+          status: FindingStatus.eraseRequested,
           evidence: const [],
         ));
       }
       await tester.pumpWidget(DigitalFootprintCleanerApp(repository: repository));
       await tester.pumpAndSettle();
-      expect(find.text('SMART ERASER · v0.4.2'), findsOneWidget);
+      expect(find.text('SMART ERASER · v0.4.3'), findsOneWidget);
       expect(find.text('Entra nell’app'), findsNothing);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
@@ -107,9 +107,8 @@ void main() {
       await tester.tap(find.text('Elimina account'));
       await tester.pumpAndSettle();
       expect(find.text('Account da eliminare'), findsOneWidget);
-      await tester.tap(find.text('Seleziona tutti'));
-      await tester.pumpAndSettle();
-      expect(find.text('2 selezionati'), findsOneWidget);
+      expect(find.text('Seleziona tutti'), findsNothing);
+      expect(find.text('2 da eliminare'), findsOneWidget);
       await tester.tap(find.text('Avvia eliminazione (2)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Conferma e avvia'));
@@ -146,6 +145,7 @@ void main() {
         primaryDomain: 'android-persistence-check.example',
         category: 'Integration test',
         confidence: 0.95,
+        status: FindingStatus.kept,
         evidence: const [
           AccountEvidence(
             type: EvidenceType.manual,
@@ -169,6 +169,7 @@ void main() {
       expect(persisted, hasLength(1));
       expect(persisted.single.serviceName, 'Android persistence check');
       expect(persisted.single.confidence, 0.95);
+      expect(persisted.single.status, FindingStatus.kept);
       expect(persisted.single.evidence, hasLength(1));
       expect(
         persisted.single.evidence.single.observedValue,

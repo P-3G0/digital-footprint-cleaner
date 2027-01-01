@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../domain/account_finding.dart';
+import '../domain/account_quality.dart';
 import 'app_database.dart' hide AccountFinding;
 
 /// Safe diagnostic categories. Never expose raw database exceptions, SQL,
@@ -46,6 +47,9 @@ abstract interface class AccountFindingRepository {
   });
 
   Future<void> updateStatus(AccountFinding finding, FindingStatus status);
+
+  /// Persists one explicit decision for every known alias of a service.
+  Future<void> decideService(AccountFinding finding, FindingStatus status);
 }
 
 /// Lightweight repository retained for the demo UI and fast unit tests.
@@ -134,6 +138,17 @@ class InMemoryAccountFindingRepository implements AccountFindingRepository {
     }
 
     _findings[index] = storedFinding.copyWith(status: status);
+  }
+
+  @override
+  Future<void> decideService(AccountFinding finding, FindingStatus status) async {
+    final index = _findings.indexWhere((f) => f.id == finding.id &&
+        f.primaryDomain == finding.primaryDomain && f.serviceName == finding.serviceName);
+    if (finding.id == null || index < 0) throw StateError('Servizio non disponibile.');
+    final key = serviceGroupKey(_findings[index].primaryDomain);
+    validateServiceDecision(key, status);
+    _findings = _findings.map((f) => serviceGroupKey(f.primaryDomain) == key
+        ? f.copyWith(status: status) : f).toList();
   }
 }
 
@@ -426,5 +441,26 @@ class DriftAccountFindingRepository implements AccountFindingRepository {
       }
     });
   }
+  @override
+  Future<void> decideService(AccountFinding finding, FindingStatus status) async {
+    if (finding.id == null) throw StateError('Servizio non disponibile.');
+    await _database.ensureReady();
+    await _database.transaction(() async {
+      final rows = await _database.select(_database.accountFindings).get();
+      final matches = rows.where((row) => row.id == finding.id &&
+          row.primaryDomain == finding.primaryDomain && row.serviceName == finding.serviceName);
+      if (matches.isEmpty) throw StateError('Servizio non disponibile.');
+      final key = serviceGroupKey(matches.single.primaryDomain);
+      validateServiceDecision(key, status);
+      final ids = rows.where((row) => serviceGroupKey(row.primaryDomain) == key)
+          .map((row) => row.id).toList();
+      // One transaction: a group must never contain a half-written decision.
+      final changed = await (_database.update(_database.accountFindings)
+            ..where((row) => row.id.isIn(ids)))
+          .write(AccountFindingsCompanion(status: Value(status)));
+      if (changed != ids.length) throw StateError('Decisione incompleta.');
+    });
+  }
+
 }
 

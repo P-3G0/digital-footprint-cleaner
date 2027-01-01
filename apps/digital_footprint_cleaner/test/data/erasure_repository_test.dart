@@ -52,6 +52,9 @@ void main() {
       ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
     expect(await erasure.list(), isEmpty);
     await findings.updateStatus(legacy, FindingStatus.confirmed);
+    await expectLater(erasure.prepareFindings(await findings.getAll(), catalog,
+      ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
+    await findings.decideService(legacy, FindingStatus.eraseRequested);
     expect(await erasure.prepareFindings(await findings.getAll(), catalog,
       ownershipConfirmed: true, impactAcknowledged: true), hasLength(1));
   });
@@ -66,7 +69,7 @@ void main() {
       await findings.add(AccountFinding(
         serviceName: domain, primaryDomain: domain, category: 'Test',
         confidence: 0.9, evidence: const [],
-        status: domain == 'excluded.example' ? FindingStatus.dismissed : FindingStatus.confirmed,
+        status: domain == 'excluded.example' ? FindingStatus.dismissed : FindingStatus.eraseRequested,
       ));
     }
     final all = await findings.getAll();
@@ -110,12 +113,15 @@ void main() {
     ));
     final rows = await findings.getAll();
     final weak = rows.firstWhere((f) => f.primaryDomain == 'weak.example');
-    final forged = weak.copyWith(status: FindingStatus.confirmed, evidence: const [
+    final forged = weak.copyWith(status: FindingStatus.eraseRequested, evidence: const [
       AccountEvidence(type: EvidenceType.messagePattern, description: 'Forged',
         semanticCategory: MessageSemanticCategory.accountLifecycle),
     ]);
     final google = rows.firstWhere((f) => f.primaryDomain == 'google.com');
     final strong = rows.firstWhere((f) => f.primaryDomain == 'strong.example');
+    await expectLater(erasure.prepareFindings([strong], catalog,
+      ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
+    await findings.decideService(strong, FindingStatus.eraseRequested);
     for (final invalid in [forged, google]) {
       await expectLater(erasure.prepareFindings([strong, invalid], catalog,
         ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
@@ -125,7 +131,7 @@ void main() {
       'mine', ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
     expect(await erasure.prepareFindings([strong], catalog,
       ownershipConfirmed: true, impactAcknowledged: true), hasLength(1));
-    await findings.updateStatus(weak, FindingStatus.confirmed);
+    await findings.decideService(weak, FindingStatus.eraseRequested);
     expect(await erasure.prepareFindings(await findings.getAll().then(
       (all) => all.where((f) => f.primaryDomain == 'weak.example').toList()), catalog,
       ownershipConfirmed: true, impactAcknowledged: true), hasLength(1));
@@ -143,6 +149,10 @@ void main() {
         confidence: 0.9, evidence: const [], status: FindingStatus.confirmed,
       ));
     }
+    await expectLater(erasure.prepareFindings(await findings.getAll(), await loadErasureCatalog(),
+        ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
+    await findings.decideService((await findings.getAll()).first, FindingStatus.eraseRequested);
+    expect((await findings.getAll()).every((f) => f.status == FindingStatus.eraseRequested), isTrue);
     final ids = await erasure.prepareFindings(await findings.getAll(), await loadErasureCatalog(),
         ownershipConfirmed: true, impactAcknowledged: true);
     expect(ids, hasLength(1));
@@ -159,10 +169,38 @@ void main() {
     final erasure = ErasureRepository(db);
     await findings.add(AccountFinding(
       serviceName: 'Anomalous host', primaryDomain: 'random1.random1.random1.example',
-      category: 'Test', confidence: 0.9, status: FindingStatus.confirmed, evidence: const [],
+      category: 'Test', confidence: 0.9, status: FindingStatus.eraseRequested, evidence: const [],
     ));
     await expectLater(erasure.prepareFindings(await findings.getAll(), await loadErasureCatalog(),
         ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
     expect(await erasure.list(), isEmpty);
+  });
+  test('changing a service decision blocks existing jobs and new preparation without deleting history', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final findings = DriftAccountFindingRepository(db);
+    final erasure = ErasureRepository(db);
+    final catalog = await loadErasureCatalog();
+    await findings.add(AccountFinding(serviceName: 'Experteer',
+      primaryDomain: 'reply.experteer.it', category: 'Test',
+      confidence: 0.8, evidence: const []));
+    final item = (await findings.getAll()).single;
+    await findings.decideService(item, FindingStatus.eraseRequested);
+    await findings.saveScanFindings([AccountFinding(serviceName: 'Experteer',
+      primaryDomain: 'email.experteer.com', category: 'Test',
+      confidence: 0.8, evidence: const [])]);
+    expect(await erasure.hasCurrentErasureDecision('experteer.it'), isTrue);
+    final ids = await erasure.prepareFindings(await findings.getAll(), catalog,
+        ownershipConfirmed: true, impactAcknowledged: true);
+    expect(ids, hasLength(1));
+    await findings.decideService(item, FindingStatus.kept);
+    expect((await findings.getAll()).every((f) => f.status == FindingStatus.kept), isTrue);
+    expect(await erasure.hasCurrentErasureDecision('experteer.it'), isFalse);
+    await expectLater(erasure.prepareFindings([item], catalog,
+      ownershipConfirmed: true, impactAcknowledged: true), throwsStateError);
+    expect(await erasure.list(), hasLength(1));
+    await findings.decideService(item, FindingStatus.notMine);
+    expect(await erasure.hasCurrentErasureDecision('experteer.it'), isFalse);
+    expect((await findings.getAll()).every((f) => f.status == FindingStatus.notMine), isTrue);
   });
 }

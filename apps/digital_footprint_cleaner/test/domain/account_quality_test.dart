@@ -33,7 +33,7 @@ void main() {
     final value = finding('unknown.example', evidence: evidence);
     expect(isProbableAccount(value), isTrue);
     expect(value.status, FindingStatus.needsReview);
-    expect(canQueueFinding(value), isTrue);
+    expect(canQueueFinding(value), isFalse);
     expect(canQueueFinding(finding('unknown.example', evidence: evidence,
         status: FindingStatus.legacyReview)), isFalse);
     expect(canQueueFinding(finding('unknown.example', evidence: evidence,
@@ -42,12 +42,13 @@ void main() {
         category: 'Infrastruttura email - da verificare')), isFalse);
   });
 
-  test('confirmed accounts can queue; Google identity cannot', () {
-    expect(canQueueFinding(finding('unknown.example', status: FindingStatus.confirmed)), isTrue);
+  test('only explicit erasure decisions can queue; Google identity cannot', () {
+    expect(canQueueFinding(finding('unknown.example', status: FindingStatus.confirmed)), isFalse);
+    expect(canQueueFinding(finding('unknown.example', status: FindingStatus.eraseRequested)), isTrue);
     for (final domain in ['google.com', 'accounts.google.com', 'gmail.com',
       'googlemail.com', 'google.it', 'GOOGLE.COM.']) {
       expect(isProtectedAccountDomain(domain), isTrue);
-      expect(canQueueFinding(finding(domain, status: FindingStatus.confirmed)), isFalse);
+      expect(canQueueFinding(finding(domain, status: FindingStatus.eraseRequested)), isFalse);
     }
     expect(isProtectedAccountDomain('google.com.example.org'), isFalse);
   });
@@ -66,5 +67,25 @@ void main() {
     expect(results.single.serviceName, 'Experteer');
     expect(results.single.evidence, hasLength(2));
     expect(isProbableAccount(results.single), isFalse);
+  });
+  test('group decisions are explicit, consistent and preserve review history', () {
+    const domain = 'experteer.it';
+    ServiceDecision decide(List<FindingStatus> statuses) =>
+        serviceDecisionForStatuses(domain, statuses);
+    expect(decide([FindingStatus.confirmed, FindingStatus.dismissed]), ServiceDecision.review);
+    expect(decide([FindingStatus.dismissed, FindingStatus.dismissed]), ServiceDecision.notMine);
+    expect(decide([FindingStatus.kept, FindingStatus.needsReview]), ServiceDecision.keep);
+    expect(decide([FindingStatus.eraseRequested, FindingStatus.needsReview]), ServiceDecision.erase);
+    expect(decide([FindingStatus.notMine, FindingStatus.needsReview]), ServiceDecision.notMine);
+    expect(decide([FindingStatus.eraseRequested, FindingStatus.kept]), ServiceDecision.review);
+    expect(serviceDecisionForStatuses('google.com', [FindingStatus.eraseRequested]), ServiceDecision.protected);
+    expect(serviceDecisionForStatuses('x.x.x.example', [FindingStatus.eraseRequested]), ServiceDecision.review);
+    final grouped = groupAccountFindings([
+      finding('reply.experteer.it', status: FindingStatus.eraseRequested),
+      finding('email.experteer.com'),
+    ]);
+    expect(grouped, hasLength(1));
+    expect(grouped.single.canErase, isTrue);
+    expect(grouped.single.representative.status, FindingStatus.eraseRequested);
   });
 }
