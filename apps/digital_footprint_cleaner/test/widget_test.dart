@@ -413,6 +413,9 @@ void main() {
     }
     await erasure.prepare(ErasureRecipe.unlisted('keep-me.example', 'Keep me'), 'old',
       ownershipConfirmed: true, impactAcknowledged: true);
+    // Load the bundled asset before mounting, as in the mail-monitor widget
+    // test; rootBundle may decode a large asset on a real isolate.
+    expect(await loadErasureCatalog(), isNotEmpty);
     await tester.pumpWidget(MaterialApp(home: ErasurePage(repository: erasure)));
     await tester.pumpAndSettle();
     expect(find.text('Erase me'), findsOneWidget);
