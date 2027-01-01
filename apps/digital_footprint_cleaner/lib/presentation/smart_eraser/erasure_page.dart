@@ -11,12 +11,13 @@ import '../../domain/smart_eraser/erasure.dart';
 import '../../domain/smart_eraser/erasure_mail_monitor.dart';
 
 class ErasurePage extends StatefulWidget {
-  const ErasurePage({required this.repository, this.initialQueue = false, this.monitorMail, this.verifiedEmail, super.key});
+  const ErasurePage({required this.repository, this.initialQueue = false, this.monitorMail, this.verifiedEmail, this.catalogLoader, super.key});
 
   final ErasureRepository repository;
   final bool initialQueue;
   final ErasureMailMonitor? monitorMail;
   final String? Function()? verifiedEmail;
+  final Future<List<ErasureRecipe>> Function()? catalogLoader;
 
   @override
   State<ErasurePage> createState() => _ErasurePageState();
@@ -44,7 +45,7 @@ class _ErasurePageState extends State<ErasurePage> {
 
   Future<void> _reload() async {
     try {
-      final recipes = await loadErasureCatalog();
+      final recipes = await (widget.catalogLoader ?? loadErasureCatalog)();
       final jobs = await widget.repository.list();
       final findings = await DriftAccountFindingRepository(widget.repository.database).getAll();
       if (!mounted) return;

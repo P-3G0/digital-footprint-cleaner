@@ -413,10 +413,11 @@ void main() {
     }
     await erasure.prepare(ErasureRecipe.unlisted('keep-me.example', 'Keep me'), 'old',
       ownershipConfirmed: true, impactAcknowledged: true);
-    // Load the bundled asset before mounting, as in the mail-monitor widget
-    // test; rootBundle may decode a large asset on a real isolate.
-    expect(await loadErasureCatalog(), isNotEmpty);
-    await tester.pumpWidget(MaterialApp(home: ErasurePage(repository: erasure)));
+    // These synthetic domains exercise the unlisted-service path only.
+    // The catalog itself is covered by the catalog and mail-monitor tests.
+    await tester.pumpWidget(MaterialApp(home: ErasurePage(
+      repository: erasure, catalogLoader: () async => const <ErasureRecipe>[],
+    )));
     await tester.pumpAndSettle();
     expect(find.text('Erase me'), findsOneWidget);
     for (final name in ['Keep me', 'Not mine', 'Old confirmation', 'Review me']) {
